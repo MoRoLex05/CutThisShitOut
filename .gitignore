@@ -1,0 +1,32 @@
+# Build output (extended once the tech stack is chosen)
+/target/
+/build/
+/dist/
+node_modules/
+__pycache__/
+
+# Media and render output: never commit footage
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.avi
+*.wav
+*.flac
+*.mp3
+/renders/
+/proxies/
+/cache/
+# Small generated test fixtures may be allowed explicitly:
+!tests/fixtures/**
+
+# Secrets and local settings
+.env
+.env.*
+.claude/settings.local.json
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
