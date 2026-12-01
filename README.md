@@ -13,4 +13,8 @@ Every major step lands as a pull request that gets reviewed before it's merged.
 - [`CLAUDE.md`](CLAUDE.md): routing rules and the checkpoint/PR workflow
 - [`docs/AGENTS.md`](docs/AGENTS.md): overview of all agents
 - [`docs/updates/`](docs/updates/): one note per major step
-- [`docs/QUESTION_CATALOG.md`](docs/QUESTION_CATALOG.md): product decisions (coming in step 02)
+- [`docs/QUESTION_CATALOG.md`](docs/QUESTION_CATALOG.md): product decisions and backlog
+
+## License
+
+GPL-3.0-or-later. See [`LICENSE`](LICENSE).
