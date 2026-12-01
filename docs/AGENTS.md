@@ -20,6 +20,9 @@ The exact rules are in [`CLAUDE.md`](../CLAUDE.md); this page is the overview fo
       └──── on failure: escalate one tier up ────► still failing: ask the owner
 ```
 
+Risky implementation work that isn't media or architecture (e.g. code that saves your project) goes to
+`implementer` with its model switched to Opus: "implementer (Opus override)".
+
 Big features are split across tiers: **Opus designs → Sonnet builds → Haiku cleans up → reviewer checks**.
 Independent pieces run in parallel.
 

@@ -117,15 +117,45 @@ Must-have from the start of the full editor: **delete, mute or detach the audio 
 | License | **GPL-3.0-or-later** |
 | Install | **Own machine for now** (`cargo run` / simple install script); packaging later |
 
+## 9. Follow-up decisions (step 03, after the architecture research)
+
+| Question | Answer |
+|---|---|
+| Phone footage | **Standard 8-bit SDR.** HDR/10-bit goes to the backlog. |
+| Does the MVP save? | **Yes**: project folder plus autosave. Undo that survives restarts comes in the next phase. |
+| Import into the project folder | **Ask on import**: copy, or hard link (no extra disk space, same disk only). Asked in a small bar inside the media panel, not in a dialog. |
+| Default export location | **Always `~/Videos`** |
+| Dropping a clip onto another clip | **Overwrite** that part; nothing else moves |
+| Timelines per project | **One for now** (several, e.g. a 9:16 version, possible later) |
+| "Fit under X MB" | **Guaranteed**: re-encode until the file really is under the limit |
+| File picking | **In-app file browser** in the left media panel (Home, Videos, Pictures, Downloads), drag from it to the timeline. No system file-chooser dialog. Drag & drop from the file manager still works. |
+
+Defaults set by the orchestrator (change them if you disagree):
+- New projects go to `~/Videos/CutThisShitOut/<name>/`.
+- Scrubbing is silent in the MVP.
+- Proxy vs original switches automatically, with a small toggle in the preview corner.
+- When the laptop can't keep up, video frames get skipped and the audio stays smooth.
+- "Delete gap" closes as much as fits if linked clips would collide, and shows a short notice.
+- Timeline settings (size, fps) come from the first video added and can be changed in the right panel.
+- Undo keeps 1000 steps.
+- A "Duplicate project" action comes in phase 2.
+
 ---
 
-## Rough roadmap (derived; the architect refines it)
+## Rough roadmap
 
-1. **MVP: single-track cutter.** Open a clip, play and scrub, split, delete (gap stays), close gap, export MP4/GIF.
-2. **Core editor.** Project folder, autosave and persistent undo, multiple V/A tracks, detach audio, proxies,
-   speed tools, crop/rotate/aspect, fades and transitions, meme text, titles, stickers, music tracks with waveforms,
-   export presets, size target, background export, WebP/APNG.
-3. **Polish.** Animation presets, command palette coverage, photo-sequence time-lapse.
+The detailed plan with tasks, agents and waves is [`design/mvp-plan.md`](design/mvp-plan.md). In short:
+
+1. **MVP: single-track cutter.**
+   - Editing: new project folder with autosave, the in-app browser for importing (asks Copy/Link), play and scrub,
+     split, delete (the gap stays), delete gap / close all gaps, drag to move, trim edges, detach / mute audio,
+     undo within a session.
+   - Export: MP4 and GIF to `~/Videos` with presets and **"fit under X MB"**, running in the background.
+2. **Core editor.** Persistent undo and crash recovery, multiple V/A tracks, moving clips between tracks, proxies
+   (if needed), thumbnails and waveforms, speed tools, crop/rotate/aspect, fades and transitions, meme text, titles,
+   stickers, music tracks, animated WebP/APNG, the 9:16 preset, the Ctrl+K command palette, "Duplicate project",
+   browser grid with thumbnails.
+3. **Polish.** Animation presets, photo-sequence time-lapse.
 4. **Backlog** (below), prioritized by the owner later.
 
 ## Backlog
@@ -144,19 +174,30 @@ Must-have from the start of the full editor: **delete, mute or detach the audio 
 | Auto-captions with local Whisper | Round 6 |
 | WebM with transparency (Telegram video stickers) | Round 2 (not selected) |
 | Packaging: AUR, Flatpak, AppImage | Round 8 |
+| HDR / 10-bit footage (software decode, tone mapping to SDR for H.264 export) | Step 03 |
+| Audio while scrubbing | Step 03 |
+| Several timelines per project (e.g. a 9:16 version of the same edit) | Step 03 |
 | Cross-platform (Windows/macOS) | Round 2 (not planned) |
 
-## Open technical questions (for the architect, step 03)
+## Technical decisions (step 03)
 
-- UI toolkit for a custom Clipchamp-style look in Rust: GTK4 with custom CSS, Slint, iced, egui, or Tauri
-  with a web frontend. Must work well on Wayland/Hyprland and stay light on an HD 520.
-- Media backend: FFmpeg libraries (via Rust bindings) vs GStreamer / GStreamer Editing Services.
-- How to embed video preview efficiently (GPU textures, VAAPI zero-copy) in the chosen toolkit.
-- Project file format details (JSON vs RON), schema versioning, how persistent undo is stored.
-- Proxy format and cache location inside the project folder.
+The open technical questions from step 02 are answered in the ADRs (status "Proposed" until merged):
+
+| Topic | ADR |
+|---|---|
+| UI toolkit | [0001](adr/0001-ui-toolkit.md) |
+| Media backend | [0002](adr/0002-media-backend.md) |
+| Preview and playback | [0003](adr/0003-preview-and-playback.md) |
+| Project folder and file format | [0004](adr/0004-project-folder-and-file-format.md) |
+| Timeline data model | [0005](adr/0005-timeline-data-model.md) |
+| Undo and autosave | [0006](adr/0006-undo-and-autosave.md) |
+
+The MVP build plan is in [`design/mvp-plan.md`](design/mvp-plan.md).
 
 ## Change log
 
 | Date | Change |
 |---|---|
 | 2026-12-01 | Initial answers from the 8 interview rounds |
+| 2026-12-01 | Section 9 added: follow-up decisions from step 03 (MVP saves, ask on import, in-app file browser, exports to ~/Videos, overwrite on drop, guaranteed size target, HDR to backlog) |
+| 2026-12-01 | MVP widened by the owner: drag to move, trim, and "fit under X MB" are in the MVP. Phone footage is mostly 1080p, so proxies are deferred. Overwriting linked audio on drop is OK. |
