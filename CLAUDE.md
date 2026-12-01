@@ -33,6 +33,11 @@ Overrides, whatever the score:
 - Any decision that is hard to reverse (tech stack, file format, core data model) → `architect`.
 - Decoding, seeking, frame timing, audio sync, rendering, export, hardware acceleration → `media-engineer`.
 - Borderline score → go one tier **up**. Cheap models redoing work cost more than doing it right once.
+  Exact rule: a score of **2** or **5** is borderline. It moves up when **Risk = 2** (data loss, corrupt
+  output, architecture) or the task is media work; otherwise it stays, with a one-line reason in the plan.
+- Tier 3 by score (or borderline) but no Tier-3 specialist fits (e.g. saving files, data-loss risk, tricky
+  logic outside media/architecture) → `implementer` with a model override to Opus (Agent tool `model: "opus"`).
+  Write it as "implementer (Opus override)" in plans and the agent log.
 
 ### Step 3: decompose big tasks
 
