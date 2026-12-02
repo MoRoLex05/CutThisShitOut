@@ -66,6 +66,9 @@ reserved in the folder layout.
 at preview size, or can't hold 24 fps, P2 moves into Wave 5. The engine is designed for "best available version"
 (ADR 0003), so adding proxies later changes nothing else.
 
+**S2 result:** not triggered. The owner's phone clips (H.264, not HEVC) play at 29.9 fps with about 25–28 % of one
+core. Proxies stay in P2 ([`spike-results.md`](spike-results.md)).
+
 ## Before anything builds: prerequisites (owner)
 
 - **O1. Install clang:** `sudo pacman -S clang`. `ffmpeg-sys-next` generates its FFmpeg bindings at build time
@@ -153,16 +156,27 @@ Starts when S1 is done. It doesn't wait for the spikes.
 ### C1. Time and rationals
 - **Agent:** `media-engineer` (Opus, tier 3; score 4, but frame timing and rounding are media-engineer territory
   per `CLAUDE.md`). **Depends on:** S1.
-- **Files:** `crates/cts-core/src/time.rs`.
+- **Files:** `crates/cts-core/src/time.rs`, the workspace `Cargo.toml` (one profile entry, see below).
 - **Contract:** `Time(i64)` with `TICKS_PER_SECOND = 254_016_000_000`; `FrameRate(Rational)` (`num_rational::Ratio<i64>`,
   always > 0); `TimeRange { start, end }` (half-open); `Time::from_frame(i64, FrameRate)`,
   `Time::frame_floor(FrameRate) -> i64`, `Time::snap_to_frame(FrameRate)` (nearest),
   `Time::mul_rational_floor(Rational)` (i128 inside), `Time::from_samples(u64, u32)` / `to_samples`. Serde as a
   string: a decimal when exact, otherwise `n/d`. Both forms are parsed, and inexact values are rounded to the
   nearest tick with a returned warning. The rounding rules are exactly ADR 0005's table.
+  - **i128 for products.** With 254 billion ticks per second, a product of ticks with nanoseconds, sample
+    counts, frame numbers or a rational's numerator overflows i64 quickly (nanoseconds × ticks per second
+    already overflows at about 45 ms). Every such product is computed in **i128**, and only the final result is
+    narrowed to i64 (checked). This was a real bug in spike S3: release builds wrapped silently and the decoder
+    computed a negative time.
+  - **Overflow checks in release builds too.** C1 adds to the workspace `Cargo.toml`:
+    `[profile.release.package.cts-core]` with `overflow-checks = true`. The public API still returns an error at
+    the i64 limit (checked maths); the profile entry is the safety net that turns any forgotten unchecked
+    operation into a panic instead of a silently wrong number.
 - **Done when:** tests prove exactness for every frame rate, sample rate and timescale listed in ADR 0005;
   frame→time→frame round-trips for frames 0..1,000,000 at 30000/1001; `"2.5"`, `"10"`, `"1001/30000"`, `"-1/3"`
-  parse and format back identically; overflow at the i64 limit is an error, not a panic.
+  parse and format back identically; overflow at the i64 limit is an error, not a panic; a test with values
+  near the i64 limit (for example a 3-hour time times 48,000 samples) gives the exact result; the workspace
+  `Cargo.toml` contains the `[profile.release.package.cts-core]` entry.
 
 ### C2. Ids and the atomic write helper
 - **Agent:** `implementer` (Opus override). Score 5 (scope 1, ambiguity 1, **risk 2**, domain 1): borderline
@@ -237,8 +251,12 @@ M1–M3 also need the spike results (S2, S3), because they turn the spike code i
   - `pts_to_time(pts: i64, time_base: Rational) -> Time`: **the one shared conversion** (ADR 0002/0005).
     Nothing else in the workspace converts timestamps.
   - `FrameIndex::build(path, stream) -> FrameIndex` (packet scan, no decoding), `FrameIndex::frame_at(Time) ->
-    Option<usize>` (largest timestamp ≤ t), `keyframe_before(Time)`, `save` / `load` for
-    `cache/index/<id>.idx`; `save` uses `cts_core::fs::atomic_write`.
+    Option<usize>` (largest timestamp ≤ t; with duplicate timestamps the last frame in decode order wins,
+    ADR 0002), `keyframe_before(Time)`, `save` / `load` for `cache/index/<id>.idx`; `save` uses
+    `cts_core::fs::atomic_write`.
+- **Port from the spike:** [`spikes/decode-show/RESULTS.md`](../../spikes/decode-show/RESULTS.md),
+  "Recommendations" → "M1" (`src/index.rs` packet scan, PTS for lookup and DTS for seeking, i128 `pts_to_ticks`,
+  rotation sign and mirror flag, extra `MediaInfo` fields, don't trust probed pixel formats).
 - **Done when:** the index of the owner's VFR clip has the same count and timestamps as `ffprobe -show_frames`;
   probing takes under 100 ms; `cargo run -p cts-media --example probe -- <file>` prints a readable summary.
 
@@ -251,6 +269,10 @@ M1–M3 also need the spike results (S2, S3), because they turn the spike code i
   planes, colour info }` comes out **upright** (rotation applied) and scaled to fit `max_size`. VAAPI for H.264
   and 8-bit HEVC with automatic software fallback; software decoder threads capped at 2; all `unsafe` in
   `vaapi.rs`, with comments.
+- **Port from the spike:** [`spikes/decode-show/RESULTS.md`](../../spikes/decode-show/RESULTS.md),
+  "Recommendations" → "M2" (seek like `decode_frame_at` and copy only the target frame to RAM, `src/vaapi.rs`,
+  reopen for WebP, keep small animations fully decoded, report `was_hw`; GPU scaling with `scale_vaapi` /
+  `transpose_vaapi` if time allows, ADR 0003 "CPU budget").
 - **Done when:** 20 random seeks per sample clip return the frame `ffprobe` lists for that time;
   `cargo run -p cts-media --example frame -- <file> 12.5 out.png` writes the right frame; the fallback works when
   VAAPI is disabled.
@@ -478,18 +500,32 @@ editing, so this checks the file format and validation on real media.)
     `(media, source time, quality, size)`.
   - `render_frame(&Project, Time, size, &mut Decoders) -> Frame`, **shared with export**. MVP behaviour: the
     clip under the playhead, scaled to fit the canvas; black in gaps; a placeholder card for missing media.
+  - Late frames are dropped **in the decoder**, not only by the presenter; never during seek pre-roll (ADR 0003).
+- **Port from the spikes:** [`spikes/av-sync/RESULTS.md`](../../spikes/av-sync/RESULTS.md), "Recommendations" →
+  "E2, playback engine" (decoder-side dropping, non-reference skipping only after the seek target, start the
+  clock after a seek only when the target frame and a few after it are queued, i128 time maths), and
+  [`spikes/decode-show/RESULTS.md`](../../spikes/decode-show/RESULTS.md), "Recommendations" → "A7a / A7b", the
+  catch-up rule (the engine skips ahead when the presenter falls behind).
 - **Done when:** seeking to any frame of a 1080p HEVC clip shows it within 150 ms; dragging the playhead across
   a 5-minute clip never queues more than one seek; frames of the VFR sample match `ffprobe`; no frame of an old
   generation arrives after a seek.
 
 ### E3. Audio engine and clock
 - **Agent:** `media-engineer` (Opus, tier 3, score 8). **Depends on:** M3, C5, S3.
-- **Files:** `crates/cts-engine/Cargo.toml` (adds `cpal` 0.18 and `rtrb` 0.4),
+- **Files:** `crates/cts-engine/Cargo.toml` (adds `cpal` 0.18 with its `pipewire` feature, and `rtrb` 0.4),
   `crates/cts-engine/src/audio/{mod.rs, output.rs, clock.rs, mix.rs}`.
 - **Contract:** the audio thread, cpal output, `rtrb` ring and audio-master clock of ADR 0003. `mix::mix_range(
   &Project, TimeRange, &mut AudioSources, out: &mut [f32])` is a **shared mixer** (also used by export): it
   sums the active audio clips, honours mute and disabled tracks, and puts silence in gaps. The engine's position
   comes from this clock while playing.
+  - cpal's PipeWire host first, ALSA as fallback; the clock is anchored on cpal's callback timestamp. Pause =
+    fade out 5 ms, then stop the stream; seek = fade out, discard, wait for 2 buffers of new audio, fade in. Ring
+    items carry the seek generation and the media position (ADR 0003).
+  - The output latency is the one the device reports. A per-device audio offset (for Bluetooth headphones) is
+    **phase 2** (owner decision), not part of E3.
+- **Port from the spike:** [`spikes/av-sync/RESULTS.md`](../../spikes/av-sync/RESULTS.md), "Recommendations" →
+  "E3, audio output" items 1–7 (`audio.rs` clock anchor, ALSA fallback guards, ring items, pause and seek
+  sequence, EOF is not an underrun; from item 6 only the latency debug display, not the offset setting).
 - **Done when:** the S3 sync test passes inside the engine (±40 ms over 60 s); pause and seek don't glitch; a
   muted clip is silent; a detached audio clip still plays.
 
@@ -665,6 +701,8 @@ All seven tasks meet only in `AppAction`/`dispatch` (A4) and touch separate file
 - **Contract:** the preview area: a `gtk::Picture` placeholder for A7b's paintable, play/pause button (Space),
   frame-step buttons (← / →), timecode label `00:12.08 / 00:40.00`, and the missing-media placeholder card. It
   sends `Play`, `Pause`, `Step` and `Seek` actions only; no frame or clock logic.
+- **Port from the spike:** [`spikes/decode-show/RESULTS.md`](../../spikes/decode-show/RESULTS.md),
+  "Recommendations" → "A7a / A7b", the A7a line (`gtk::Picture` with `ContentFit::Contain` and `can_shrink(true)`).
 - **Done when:** the controls and shortcuts dispatch the right actions (tested with a fake dispatcher); the layout
   holds at small window sizes.
 
@@ -672,10 +710,15 @@ All seven tasks meet only in `AppAction`/`dispatch` (A4) and touch separate file
 - **Agent:** `media-engineer` (Opus, tier 3, score 7). **Depends on:** A7a (same wave), A3, E2, E3.
 - **Files:** `crates/cts-app/src/preview/{paintable.rs, presenter.rs}`, `crates/cts-app/src/playhead_sync.rs`.
 - **Contract:** the paintable that swaps NV12 or RGBA memory textures on the GTK frame clock, picks the newest
-  frame whose time is ≤ the audio clock, and drops frames from old generations (ADR 0003). The playhead in the
+  frame whose time is ≤ the audio clock **at GTK's predicted presentation time** (not "now"), tags SDR textures
+  with the sRGB transfer, and drops frames from old generations (ADR 0003). The playhead in the
   timeline and the timecode follow the engine position, without fighting a user who is dragging the ruler. While
   A10 drags a trim edge, the preview shows the frame at the edge (through `Scrub`), and the normal position comes
   back on release.
+- **Port from the spikes:** [`spikes/decode-show/RESULTS.md`](../../spikes/decode-show/RESULTS.md),
+  "Recommendations" → "A7a / A7b", the A7b lines (texture building, sRGB transfer tag, cached `ColorState`s,
+  presentation rule, the catch-up rule), and [`spikes/av-sync/RESULTS.md`](../../spikes/av-sync/RESULTS.md),
+  "Recommendations" → "E3, preview widget" (predicted presentation time).
 - **Done when:** Space plays your phone clip with audio in sync (±1 frame by eye on the flash+beep fixture);
   scrubbing follows the mouse without lag building up; each arrow press moves exactly one sequence frame; the
   trim preview shows the exact edge frame.
@@ -782,8 +825,9 @@ under 2 MB and an MP4 to `~/Videos`.
     - a journal cut mid-line
     - a journal from another schema version (archived)
     - a `before` mismatch (stops and archives)
-- **P2. Proxies** (ADR 0002 format; pulled into the MVP only if S2 triggers it). They run in the heavy lane, and
-  **an export pauses proxy generation** until it is finished (ADR 0003).
+- **P2. Proxies** (ADR 0002 format and trigger; S2 did not pull them into the MVP). They run in the heavy lane,
+  and **an export pauses proxy generation** until it is finished (ADR 0003). Port from
+  [`spikes/proxy/RESULTS.md`](../../spikes/proxy/RESULTS.md), sections 3 (commands) and 6 (recommendations).
 - **P3. Timeline thumbnails and waveforms.**
 - **P4. Browser grid view with lazy thumbnails** (thumbnails generated in the light lane, cached in
   `cache/thumbs/`).
@@ -793,3 +837,6 @@ under 2 MB and an MP4 to `~/Videos`.
 - **P7.** More tracks (V2/A2…) and moving clips between tracks, speed tools, crop/rotate/aspect and a
   **"9:16 vertical"** export preset, fades and transitions, text and stickers (they need the compositing ADR from
   ADR 0003), the Ctrl+K command palette, "Duplicate project".
+- **P8. Per-device audio offset** (owner, step-04 checkpoint): a setting that shifts the audio clock per output
+  device, for Bluetooth headphones that misreport their latency (≈ 200 ms). The MVP trusts the device-reported
+  latency (ADR 0003).
