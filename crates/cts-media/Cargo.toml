@@ -1,0 +1,8 @@
+[package]
+name = "cts-media"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+cts-core = { path = "../cts-core" }

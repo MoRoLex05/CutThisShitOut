@@ -1,0 +1,4 @@
+# Build output of this standalone package (the root .gitignore only covers /target/).
+/target/
+# Generated test media and recordings (also covered by *.mp4 / *.wav in the root .gitignore).
+/media/

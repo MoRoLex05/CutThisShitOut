@@ -104,3 +104,6 @@ New files don't show up in a plain `git diff` until they're staged.
 - Language: English for code, comments, docs and suggested commit messages.
 - Suggested commit messages: imperative mood, short summary line, body explaining why.
 - Keep secrets, media files and build output out of git (see `.gitignore`).
+- **Privacy on the owner's machine:** never record system audio (sink monitors), the microphone, the screen or a
+  camera, and never play sound on the owner's devices, without asking the owner first. Tests use generated
+  media and headless/null outputs. Never look at the owner's files beyond the ones they pointed to.

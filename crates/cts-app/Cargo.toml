@@ -1,0 +1,10 @@
+[package]
+name = "cts-app"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+cts-core = { path = "../cts-core" }
+cts-media = { path = "../cts-media" }
+cts-engine = { path = "../cts-engine" }

@@ -1,5 +1,5 @@
 # Build output (extended once the tech stack is chosen)
-/target/
+target/
 /build/
 /dist/
 node_modules/
