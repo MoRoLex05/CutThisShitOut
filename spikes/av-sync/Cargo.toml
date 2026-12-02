@@ -1,0 +1,29 @@
+[package]
+name = "av-sync-spike"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Throwaway spike S3: audio-master clock and frame presentation rule (ADR 0003, spike 2)"
+
+# Standalone package: the root workspace excludes `spikes/`, and this empty table
+# makes Cargo treat this folder as its own workspace root.
+[workspace]
+
+[dependencies]
+# Audio output. The default host on Linux is ALSA (through pipewire-alsa here).
+cpal = "0.18.2"
+# Lock-free single-producer/single-consumer ring buffer that feeds the audio callback.
+rtrb = "0.4.1"
+# Decoding (needs clang + FFmpeg dev files at build time).
+ffmpeg-next = "9.1"
+
+[features]
+# Optional native audio hosts, to compare the latency they report (see RESULTS.md).
+pipewire = ["cpal/pipewire"]
+pulseaudio = ["cpal/pulseaudio"]
+
+[profile.release]
+# Panic on integer overflow instead of wrapping silently (a ticks x ns overflow happened once).
+overflow-checks = true
+debug = 1

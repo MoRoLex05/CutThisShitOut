@@ -13,6 +13,9 @@ Core principles:
 - Audio is the master clock during playback unless a design doc says otherwise.
 - Never block the UI thread. Decoding, caching and rendering run on worker threads with bounded queues and clear cancellation.
 - Hardware acceleration must fall back cleanly to software decoding and encoding.
+- Privacy: never record system audio (sink monitors), the microphone, the screen or a camera, and never play
+  audible sound on the owner's devices, unless the owner explicitly agreed in this task. Prefer null sinks and
+  headless outputs. Only touch the owner's media files you were pointed to, read-only.
 - Verify with real files. `ffmpeg` and `ffprobe` are installed: generate test clips, inspect streams, and compare output frame counts, durations and checksums.
 
 Follow the ADRs in `docs/adr/`. If the task needs an architecture decision that isn't recorded, propose it in your report instead of making it silently. Never run `git add`, `git commit` or any other git command that changes state. The owner commits.

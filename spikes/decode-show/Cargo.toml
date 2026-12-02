@@ -1,0 +1,24 @@
+[package]
+name = "decode-show-spike"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Throwaway spike S2: VAAPI decode -> NV12 memory texture -> gtk::Picture, frame-exact seeking, proxy verdict"
+
+# Standalone package: the root workspace excludes `spikes/`, and this empty table
+# makes Cargo treat this folder as its own workspace root.
+[workspace]
+
+[dependencies]
+# FFmpeg bindings (needs clang + FFmpeg 9.1 headers at build time).
+ffmpeg-next = "9.1"
+# GTK 4 with the GTK 4.20 APIs (multi-plane NV12 memory textures).
+gtk = { package = "gtk4", version = "0.11", features = ["v4_20"] }
+# MD5 per decoded frame, compared against `ffmpeg -f framemd5`.
+md-5 = "0.10"
+# getrusage() for CPU time.
+libc = "0.2"
+
+[profile.release]
+debug = 1
