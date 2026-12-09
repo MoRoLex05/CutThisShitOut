@@ -140,7 +140,11 @@ Conversion rules. These are the only places where rounding is allowed, and each 
 | snapping an edit to the frame grid | round to the **nearest** frame boundary. The playhead, split points and video clip edges always sit on the sequence's frame grid |
 | time × speed (source mapping) | computed in `i128` so nothing overflows, then **floor** |
 | FFmpeg timestamp (`pts × time_base`) → time | exact for the timescales listed above; otherwise round to the nearest tick. Done by **one shared function** in the media layer (`cts-media`), which hands the core only `Time` values. Because every frame time and every stored source time goes through the same function, lookups stay consistent even when rounding happens (two frames would have to be less than 4 picoseconds apart to collide) |
-| audio sample number ↔ time | exact for all listed sample rates |
+| audio sample number ↔ time | exact for all listed sample rates; time → sample number is **floor**, like frames |
+
+**Ties** (added 2026-12-02 with task C1): wherever a rule says "nearest", an exact half rounds toward +infinity,
+i.e. to the later tick or frame. One rule everywhere, so shifting a value by whole ticks or frames never changes
+which way it rounds.
 
 In the project file, times are written as **exact seconds in a string**: a decimal when the value has one
 (`"2.5"`, `"14.957"`), otherwise a fraction (`"1001/30000"`, `"1/3"`). The reader accepts both forms. A value that

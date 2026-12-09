@@ -154,7 +154,8 @@ The detailed plan with tasks, agents and waves is [`design/mvp-plan.md`](design/
 2. **Core editor.** Persistent undo and crash recovery, multiple V/A tracks, moving clips between tracks, proxies
    (if needed), thumbnails and waveforms, speed tools, crop/rotate/aspect, fades and transitions, meme text, titles,
    stickers, music tracks, animated WebP/APNG, the 9:16 preset, the Ctrl+K command palette, "Duplicate project",
-   browser grid with thumbnails.
+   browser grid with thumbnails, a per-device audio offset (for Bluetooth headphones; the MVP uses the latency
+   the device reports).
 3. **Polish.** Animation presets, photo-sequence time-lapse.
 4. **Backlog** (below), prioritized by the owner later.
 
@@ -201,3 +202,4 @@ The MVP build plan is in [`design/mvp-plan.md`](design/mvp-plan.md).
 | 2026-12-01 | Initial answers from the 8 interview rounds |
 | 2026-12-01 | Section 9 added: follow-up decisions from step 03 (MVP saves, ask on import, in-app file browser, exports to ~/Videos, overwrite on drop, guaranteed size target, HDR to backlog) |
 | 2026-12-01 | MVP widened by the owner: drag to move, trim, and "fit under X MB" are in the MVP. Phone footage is mostly 1080p, so proxies are deferred. Overwriting linked audio on drop is OK. |
+| 2026-12-02 | Wave 0 spike results applied to ADRs 0002/0003 and the MVP plan (owner-approved). The phone records H.264; the sample clips are time-lapses (no audio). Per-device audio offset for Bluetooth goes to phase 2. |

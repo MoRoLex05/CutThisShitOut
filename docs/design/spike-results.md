@@ -48,7 +48,11 @@ generated clip.
 footage. When P2 comes, proxies are made only for files the GPU can't decode (10-bit HEVC, AV1, …), long-GOP
 files, or sources above 1080p, using the corrected recipe from S4.
 
-## Proposed ADR amendments (need the owner's OK, not applied yet)
+## ADR amendments (approved by the owner, applied on 2026-12-02)
+
+Applied in place in [ADR 0002](../adr/0002-media-backend.md) and [ADR 0003](../adr/0003-preview-and-playback.md)
+(each has an "Amendments (2026-12-02, after Wave 0 spikes)" section), and in [`mvp-plan.md`](mvp-plan.md) (C1,
+M1, M2, A7a, A7b, E2, E3, P2, P8).
 
 **ADR 0002 (media backend)**
 1. Context: the owner's phone records H.264 (High, 1 s GOP, no B-frames), not HEVC.
@@ -80,6 +84,8 @@ files, or sources above 1080p, using the corrected recipe from S4.
   for `cts-core`. This was a real bug in the spike.
 - M1, M2, A7a, A7b, E2, E3: port the named spike parts (see each RESULTS.md, "Recommendations").
 
-## Open owner questions from the spikes
+## Owner questions from the spikes (answered at the step-04 checkpoint)
 - Bluetooth headphones add ≈ 200 ms of latency. Should there be a per-device audio offset setting?
-- The sample clips have no audio track. Are they time-lapses? The A/V tests used generated media instead.
+  **Answer: later (phase 2, plan item P8).** The MVP uses the latency the device reports.
+- The sample clips have no audio track. Are they time-lapses? **Answer: yes**, they are time-lapses, hence no
+  audio. The A/V tests keep using generated media.

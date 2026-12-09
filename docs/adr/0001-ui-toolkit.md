@@ -200,7 +200,8 @@ How we keep GTK understandable:
 3. **GObject subclassing only where needed:** the timeline widget (in the MVP already with drag-to-move and
    trim of clips, not only selection and split), the preview widget, and maybe a clip card.
    Everything else is composition of stock widgets (`Box`, `Paned`, `ListView`, `Popover`, `Button`, `Entry`).
-4. **Theme:** one `style.css` (loaded at application priority) plus a small `theme.rs` with the colours that
+4. **Theme:** one `style.css` (loaded at **user** priority, after the user's own `gtk.css`, so ours wins; see
+   the amendment at the end) plus a small `theme.rs` with the colours that
    custom-drawn widgets use. Both are kept in sync by hand and documented next to each other.
 5. **UI rules enforced by convention and review:** context menus are a `Popover` with a flat list of buttons
    (no `PopoverMenu` submenus); the command palette is an in-window overlay (a `gtk::Overlay` layer with a search
@@ -283,3 +284,13 @@ do not depend on GTK.
 3. **Import copy vs hard link:** asked in an inline bar in the media panel, not a dialog.
 4. **Exports** always go to `~/Videos` (XDG Videos folder; see ADR 0002), so the export panel needs no folder picker.
 5. **One timeline per project** for now, so the UI has one timeline panel and no timeline tabs.
+
+## Amendments (2026-12-02, task A1)
+
+1. **CSS priority is USER, not APPLICATION.** GTK loads the user's own `~/.config/gtk-4.0/gtk.css` at
+   `STYLE_PROVIDER_PRIORITY_USER` (800). At APPLICATION priority (600) it overrode our accent colour. Our
+   provider is added at the same USER priority after GTK has added theirs, and at equal priority the later
+   provider wins, so our theme beats both the user's GTK theme and their `gtk.css`. The goal of the decision
+   ("ignore the user's GTK theme") is unchanged.
+2. **Dark variant** is requested with `GtkSettings:gtk-interface-color-scheme`, which replaces the deprecated
+   `gtk-application-prefer-dark-theme` (it printed a warning).

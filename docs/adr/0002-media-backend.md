@@ -22,6 +22,10 @@ Requirements (`docs/QUESTION_CATALOG.md` sections 0, 2, 7, 8):
 
 - **Inputs:** phone videos (often **variable frame rate**, HEVC or H.264, portrait), downloaded clips, GIF,
   WebP (also animated), still images, photo sequences.
+  - **The owner's phone records H.264**, not HEVC (checked in the Wave 0 spikes): H.264 High, 1080p, 8-bit,
+    portrait (rotation 90), variable frame rate, a keyframe every second (1 s GOP), no B-frames. The sample clips
+    are time-lapses, so they have no audio track. H.264 is the main path; 8-bit HEVC was checked on a generated
+    clip and works too.
 - **Editing:** frame-accurate cutting; detach/mute/delete audio; speed tools including reverse.
 - **Outputs:** MP4 (H.264, using the GPU encoder where possible, software otherwise), GIF with a good palette,
   animated WebP and APNG, one-click presets, a **"fit under X MB"** size target that is **guaranteed** (owner,
@@ -73,7 +77,9 @@ Words used below:
   Take-aways: hardware decode/encode leaves the CPU almost free; software HEVC eats the whole CPU; a GPU proxy
   is ~190 frames/s and proxies are trivial to decode.
 - A proxy made with `-fps_mode passthrough` had **exactly the same list of frame timestamps** as its source
-  (checked with `ffprobe`), so proxy frame N is source frame N.
+  (checked with `ffprobe`). **Correction (spike S4):** this only held because that clip's timestamps sat on a
+  1/30 s grid. On a clip with irregular timestamps, `-fps_mode passthrough` alone got 599 of 600 timestamps
+  wrong. The full recipe is under "Proxies" below.
 - Animated WebP round-trip works (encode with `libwebp_anim`, decode all frames back). FFmpeg 9.0 added
   animated WebP decoding. Source: [Phoronix: FFmpeg 9.0 released](https://www.phoronix.com/news/FFmpeg-9.0-Released).
 - **GStreamer 1.28.9 is installed but has no H.264 or HEVC decoder** (no `gst-libav`, no `gst-plugins-bad`
@@ -215,36 +221,57 @@ Cons:
 ### Frame-accurate seeking with VFR
 
 - On import, a background job builds a **frame index** per video stream: the PTS of every frame and whether it
-  is a keyframe. It comes from the container's index or a packet-only scan (no decoding), so it is fast, and it
-  is cached on disk.
+  is a keyframe. It comes from a packet-only scan (no decoding), so it is fast (1.2 s for a 505 MB phone clip),
+  and it is cached on disk. The packet scan is the reference. The container's own index is only a shortcut: it
+  lists decode times (DTS), which equal the PTS only when frames are not reordered (spike S2).
 - An edit point stores an **exact source time** in ticks (ADR 0005), not a rounded frame number. The frame
   shown for it is **the source frame with the largest PTS ≤ that time**, looked up in the frame index. This
   always gives one exact frame, but avoids visible jumps at cuts in VFR clips that rounding to a PTS could
   cause. Seeking = seek to the nearest keyframe at or before that frame, then decode forward and drop frames
-  until its PTS is reached. (Aligned with ADR 0005; to be confirmed by the first `media-engineer` spike.)
+  until its PTS is reached. Spike S2 confirmed this: 20 random seeks per file landed on exactly the right frame,
+  with hardware and software decoding.
+- **Duplicate timestamps** (two frames with the same PTS) really occur. Tie-break: among frames with the same
+  PTS, **the last one in decode order** is "the frame at that time".
 - **One conversion function only.** Every `pts × time_base → ticks` conversion goes through a single shared
   function in `cts-media`. Common time bases convert exactly; unusual ones are rounded, and that only stays
   consistent if nothing converts differently anywhere else.
 - The index also tells the UI where frame boundaries are, so the playhead and the split tool snap to real frames
   even when frame spacing varies.
 - Rotation metadata (portrait phone video) is read once and applied consistently, so frames always come out of
-  the media layer upright, whether from the original or the proxy.
+  the media layer upright, whether from the original or the proxy. The rotation belongs to the media item: a
+  proxy carries the same rotation metadata as its source, so the same code turns both upright.
+- **Animated WebP can't seek** in FFmpeg 9.1: the seek call reports success, but no frame comes out after it.
+  The decoder reopens the file instead (cheap for small animations). Also, `ffprobe` reports animated WebP as
+  `argb` while the decoder outputs `yuva420p`, so the pixel format is taken from the first decoded frame, not
+  from the probe.
 
 ### Proxies
 
-*When: phase 2, unless the first spike shows the MVP preview needs them (see "Phasing" under Export).*
+*When: phase 2. Spike S2 confirmed that the MVP preview doesn't need them: the GPU plays the owner's phone clips
+at full speed with about a quarter of one core (see "Phasing" under Export).*
 
-- **Format:** H.264 in MP4, shorter side 540 px (so 960×540 for landscape, 540×960 for portrait), keyframe
-  every 15 frames (cheap to seek), no audio (audio is decoded from the original, which is cheap).
-- **Timestamps passed through unchanged** (`-fps_mode passthrough`, no frame drops or duplicates), so proxy
-  frame N == source frame N. Verified above.
+- **Format:** H.264 in MP4, shorter side 540 px, keyframe every 15 frames (cheap to seek), no B-frames, no audio
+  (audio is decoded from the original, which is cheap).
+- **Orientation:** the proxy keeps the source's **stored** orientation and **the same rotation metadata**. A
+  portrait phone proxy is stored as 960×540 with "rotate 90" and shows as 540×960. The media layer applies the
+  media item's rotation to frames from either file.
+- **Timestamps kept exactly**, so proxy frame N == source frame N. `-fps_mode passthrough` alone is **not
+  enough** (spike S4: 599 of 600 timestamps wrong on an irregular VFR clip). The required options are:
+  `-noautorotate -fps_mode passthrough -enc_time_base:v demux -video_track_timescale <source timescale>
+  -g 15 -bf 0 -an`. With them, every proxy in S4 had the same frame count and the same timestamp integers as its
+  source.
 - **Made on the GPU** where possible (VAAPI decode → `scale_vaapi` → `h264_vaapi`), falling back to
-  `libx264 -preset ultrafast -tune fastdecode` for inputs the GPU can't decode.
+  `libx264 -preset ultrafast -tune fastdecode` for inputs the GPU can't decode. Measured: GPU ≈ 4 s, CPU fallback
+  ≈ 15–18 s of work per minute of footage; about 20 MB per minute.
 - Generated automatically after import, **one proxy job at a time**, with lowered CPU priority, and paused
   while an export is running. A badge in the media panel shows progress (parsed from `ffmpeg -progress`).
-- Only made when useful: sources larger than ~1080p, HEVC, 10-bit, or high bitrate. Small clips, GIFs and
-  images are used directly. (The exact rule is a tunable, not an architecture decision.)
+- **Only made when useful:** files the GPU (VAAPI) can't decode (for example 10-bit HEVC, AV1), files with long
+  GOPs (keyframes far apart), or sources above 1080p. 8-bit H.264/HEVC up to 1080p, small clips, GIFs and images
+  are used directly. While the GPU decodes the original, a proxy saves almost nothing (S4). (The exact
+  thresholds are tunables, not an architecture decision.)
 - Export **always** reads the originals.
+- The full command lines and the implementation notes for phase 2 task P2 are in
+  [`spikes/proxy/RESULTS.md`](../../spikes/proxy/RESULTS.md), sections 3 and 6.
 
 ### Export
 
@@ -267,7 +294,7 @@ Cons:
   - **MVP:** MP4 and GIF, **including the guaranteed "fit under X MB"** for both.
   - **Phase 2:** animated WebP (with its size target), APNG, and the **"9:16 vertical"** preset (catalog
     section 8). Proxies are also deferred: the owner's footage is mostly 1080p 8-bit SDR, which VAAPI decodes
-    directly. They move earlier only if the first spike shows the preview needs them.
+    directly. Spike S2 confirmed that the preview doesn't need them.
 - **"Fit under X MB" is a guarantee** (owner decision). The rule: **the file is only delivered if its measured
   size on disk is ≤ the limit.** Estimates choose the first attempt; the measurement decides.
   - **What "MB" means:** we count 1 MB = 1,000,000 bytes, the smaller of the two common meanings, so the file
@@ -344,3 +371,20 @@ Requirements this puts on the data model (ADRs 0004–0006):
 3. **Size target:** guaranteed. Lower the quality and encode again until the measured file is under the limit;
    fail clearly if the lowest settings still don't fit. See "Fit under X MB" above.
 4. **Export location:** always `~/Videos` (catalog section 9); existing files are never overwritten.
+
+## Amendments (2026-12-02, after Wave 0 spikes)
+
+Approved by the owner at the step-04 checkpoint. Evidence: [`docs/design/spike-results.md`](../design/spike-results.md)
+and the spike reports it links. The text above already includes these changes.
+
+1. **Context:** the owner's phone records H.264 (High, 1080p, 8-bit, 1 s GOP, no B-frames), not HEVC. The sample
+   clips are time-lapses without audio.
+2. **Proxy recipe:** `-fps_mode passthrough` alone is not enough. Required: `-noautorotate -fps_mode passthrough
+   -enc_time_base:v demux -video_track_timescale <source> -g 15 -bf 0 -an`. Proxies keep the stored orientation
+   plus the rotation metadata (stored 960×540 + "rotate 90", shown 540×960). The earlier "verified" note in
+   "Facts checked on this machine" is corrected.
+3. **Duplicate timestamps:** for "largest PTS ≤ t", the last frame in decode order wins. The packet scan is the
+   reference for the frame index; the container index lists DTS.
+4. **Animated WebP:** can't seek (reopen the file instead); take its pixel format from the first decoded frame,
+   not from `ffprobe`.
+5. **Proxy trigger:** files VAAPI can't decode, long GOPs, or sources above 1080p. Proxies stay in phase 2.

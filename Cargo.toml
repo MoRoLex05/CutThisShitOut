@@ -7,3 +7,7 @@ exclude = ["spikes"]
 edition = "2024"
 license = "GPL-3.0-or-later"
 version = "0.1.0"
+
+# Tick maths must never wrap silently, not even in release builds (spike results, "Plan / code rules").
+[profile.release.package.cts-core]
+overflow-checks = true

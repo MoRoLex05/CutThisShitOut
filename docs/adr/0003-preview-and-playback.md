@@ -10,10 +10,11 @@ Decoding happens on **worker threads**, never on the UI thread. A **playback eng
 keeps a small **frame cache**, and sends ready frames to the UI over a channel. The UI shows each frame as a GTK
 texture uploaded from memory in **NV12** (the YUV format decoders produce), so the GPU does the colour conversion,
 not the CPU. While playing, **the audio device is the clock**: video frames are shown when the audio says it is
-their time, and late frames are skipped rather than slowing everything down. A true **zero-copy** path (handing
-the hardware decoder's GPU buffer straight to GTK as a dmabuf) is planned as a later optimisation, because it is
-more complex and the proxies already make preview cheap. Preview and export share one "render the frame at time
-t" function, so what you see is what you export.
+their time, and late frames are skipped (by the decoder and by the display) rather than slowing everything down.
+A true **zero-copy** path (handing the hardware decoder's GPU buffer straight to GTK as a dmabuf) is planned as a
+later optimisation, because it is more complex and the measured cost without it is already acceptable (spike
+S2: about a quarter of one core for a phone clip). Preview and export share one "render the frame at time t"
+function, so what you see is what you export.
 
 ## Context
 
@@ -59,9 +60,16 @@ Words used below:
   relied on before.
 - `cpal` 0.18.2 (Rust audio output): ALSA host by default (works through `pipewire-alsa`, installed), optional
   native `pipewire` and `pulseaudio` hosts. Licence Apache-2.0. Source: [docs.rs cpal 0.18.2](https://docs.rs/crate/cpal/0.18.2).
+  Spike S3 measured all three on this laptop: the **PipeWire host** reports a steady latency, and its clock
+  moved by at most ±0.04 ms per callback. The **ALSA host** reported a latency of 0 for the first callbacks,
+  then a saw-tooth; its clock jumped by up to 29 ms and sometimes ran backwards. The **PulseAudio host** asked
+  for a 2 s buffer and is unusable as is.
 - `rtrb` 0.4.1 (lock-free single-producer/single-consumer ring buffer), `async-channel` 2.5.0.
 - Benchmarks from ADR 0002: HEVC 1080p VAAPI decode ~480 frames/s; with copying frames to RAM ~200 frames/s at
   1.6 s CPU per 300 frames; a 540p proxy decodes at ~450 frames/s on one core in software.
+  **Real phone footage costs more (spike S2):** per 1080p frame, copying from the GPU to RAM takes 7–9 ms of CPU
+  and scaling down on the CPU another 4.5 ms; both cost more than decoding. Playing a phone clip at preview size
+  with VAAPI still held 29.9 fps with 0 dropped frames at about 25–28 % of one core.
 
 ## Options considered
 
@@ -130,8 +138,16 @@ for both: one engine, but graphs are rebuilt on every edit and are awkward for i
 - **Default: option 1b (NV12 memory textures)**, with **1a (RGBA)** for composited frames and formats that
   don't come as NV12. The preview widget is a `gtk::Picture` showing a paintable whose current texture the UI
   swaps on each frame-clock tick.
+- **Colour:** SDR textures are tagged with the **sRGB transfer function** and keep the file's primaries, matrix
+  and range. Reason (spike S2): with the file's own BT.709 transfer tag, GTK colour-manages the picture and lifts
+  mid-tones (grey 125 shows as 137), so the preview would not match how the export looks in other players. With
+  the sRGB tag, GTK's output matched the reference exactly.
 - **Preview resolution:** frames are scaled (on the decode worker) to at most the widget's pixel size before
   they cross to the UI, so the UI never handles more pixels than it shows.
+- **CPU budget:** with hardware decoding, the GPU→RAM copy (7–9 ms per 1080p frame) and CPU scaling (4.5 ms) cost
+  more than decoding. **Scaling and rotating on the GPU** before the copy (FFmpeg's `scale_vaapi` and
+  `transpose_vaapi` filters) cuts CPU per frame about 5x. It is optional: done in M2 if time allows, otherwise in
+  the performance pass (Q4). It comes before zero-copy. Software-decoded frames keep CPU scaling and rotation.
 - **Zero-copy (1c) is a later, optional optimisation**, built only after the MVP and only if measurements show
   the copy matters (expected case: H.264/HEVC originals without a proxy). It applies only to single-layer
   frames without effects, sits behind a setting, and falls back to 1b on any error. The preview must not round
@@ -165,11 +181,18 @@ for both: one engine, but graphs are rebuilt on every edit and are awkward for i
     dragging never builds a backlog.
   - While playing it decodes a few frames ahead (about 4–8) into a bounded queue; a full queue makes it wait,
     which naturally limits CPU use.
+  - **Late frames are dropped in the decoder**, not only in the display (see "Clock and A/V sync").
   - FFmpeg's own software-decoder threading is capped (2 threads) to leave room for the UI on 4 hardware threads.
 - **Audio thread:** decodes the audio of active clips, applies volume/mute/fades, mixes, converts to the device
-  format with `swresample`, and writes into an `rtrb` ring buffer.
+  format with `swresample`, and writes into an `rtrb` ring buffer. Each item in the ring carries the **seek
+  generation** and the **media position** of its samples, so a seek can throw away old audio and the clock
+  knows the exact position.
 - **Audio output callback (cpal):** copies from the ring buffer to the device. It never allocates or locks; on
   underrun it outputs silence. It updates the **audio clock**.
+- **Audio host:** cpal's **PipeWire host first** (cpal feature `pipewire`), the **ALSA host as fallback** when
+  PipeWire can't be reached. The PulseAudio host is not used. The ALSA fallback needs guards against its
+  unreliable latency report (listed in [`spikes/av-sync/RESULTS.md`](../../spikes/av-sync/RESULTS.md),
+  "Recommendations", E3 item 2).
 - **Job runner:** background work with progress messages. Light jobs (probe, frame index, thumbnails, waveform
   peaks) on one thread; media copies on a separate I/O lane, so a 4 GB copy doesn't hold up probing; heavy
   jobs (proxy, export) one at a time in a separate slot, each driving an `ffmpeg`
@@ -179,15 +202,38 @@ for both: one engine, but graphs are rebuilt on every edit and are awkward for i
 
 ### Clock and A/V sync
 
-- **While playing with audio, the audio clock is the master.** The callback counts samples handed to the
-  device; the clock is "position of the sample now audible", i.e. samples written minus output latency (from
-  cpal's callback timing), interpolated with the time since the last callback.
+- **While playing with audio, the audio clock is the master.** The clock is "position of the sample now
+  audible". After every buffer the callback records "media sample `pos` is audible at time `t`", where `t` is
+  **cpal's own callback timestamp** (for PipeWire, the start of the audio cycle) plus the output latency cpal
+  reports. Between callbacks the position is interpolated. Anchoring on cpal's timestamp instead of "when the
+  callback happened to run" cut the clock's jumps from ±1.6 ms to ±0.04 ms (spike S3).
+- **Output latency** is the latency the device reports: about 85 ms on HDMI, about 200 ms on Bluetooth
+  headphones. A per-device audio offset setting (for devices that misreport their latency) is **deferred to
+  phase 2** (owner decision); the MVP trusts the reported latency.
 - **Without audio** (muted timeline, GIF-only project) the clock is GTK's frame-clock time since play started.
-- **Presentation:** on each frame-clock tick the preview widget takes the newest queued frame whose time is
-  ≤ clock, shows it and drops older ones. **Late frames are skipped; audio never waits for video.**
-  Target: audio and video within ±1 frame (≈ 40 ms) on this laptop.
-- **Pause** freezes the clock and stops the audio stream. **Scrubbing is silent** (decided); audio scrubbing
-  is in the backlog.
+- **Presentation:** on each frame-clock tick the preview widget reads the clock for the time the frame will
+  actually be on screen, **GTK's predicted presentation time** for that tick, not "now". It takes the newest
+  queued frame whose time is ≤ that clock value, shows it and drops older ones. **Audio never waits for video.**
+  Target: audio and video within ±1 frame (≈ 40 ms) on this laptop. Spike S3 measured at most 17.6 ms.
+- **Never time video by the wall clock while audio plays.** The audio device's clock runs slightly fast or
+  slow against the system clock (9–13 ppm here), so video timed by the wall clock would slowly drift away from
+  the sound.
+- **Late frames are dropped by the decoder, not only by the presenter.** The presenter can only choose among
+  frames that are ready; when decoding or uploading is too slow, it has nothing newer to choose, and in spike S3
+  video drifted 16 s behind the audio in 60 s. So the decoder drops a frame that would already be late when it
+  is ready, and when it falls more than about 150 ms behind it skips frames that no other frame depends on
+  (non-reference frames) until it has caught up. **Never during seek pre-roll:** the frames decoded on the way
+  from the keyframe to a seek target are always decoded, or the wrong frame would be shown.
+- **Pause:** the audio **fades out over 5 ms**; the clock freezes once the faded audio has been heard; then the
+  audio stream is stopped. **Resume** starts the stream again and fades in, without a seek, so nothing is
+  repeated or lost. A plain stream pause is not enough: in spike S3 it clicked and played part of the sound
+  twice. Pause takes effect about one device latency after the key press (≈ 100 ms on HDMI, ≈ 250 ms on
+  Bluetooth), because the audio already queued in the device has to play out first.
+- **Seek:** the old audio fades out over 5 ms and the rest of the old generation still in the ring is
+  discarded. The new audio starts only when **at least 2 buffers** of it are queued (starting earlier left a gap
+  in S3), and fades in. The clock holds at the seek target until the new audio is audible, so the target frame
+  shows at once and the motion starts in sync with the sound.
+- **Scrubbing is silent** (decided); audio scrubbing is in the backlog.
 - **When the laptop can't keep up, video frames are skipped and audio stays smooth** (decided). Playback never
   slows down to show every frame. Frame-by-frame stepping (arrow keys) always shows every frame.
 - **Speed tools** (later): the clock runs in timeline time; the audio thread time-stretches with FFmpeg's
@@ -244,7 +290,7 @@ for both: one engine, but graphs are rebuilt on every edit and are awkward for i
 |---|---|---|
 | `cts-core` | project/timeline data model, edits, undo, time types, file format (ADRs 0004–0006) | serde, serde_json, blake3, num-rational, rand, thiserror (per ADRs 0004–0006); no GTK, no FFmpeg |
 | `cts-media` | the only code that touches `ffmpeg-next`: probe, decode, seek, frame index, VAAPI, the shared pts→ticks conversion | cts-core (for `Time`), ffmpeg-next, thiserror |
-| `cts-engine` | playback engine, audio output, render_frame, job runner, proxy and export jobs | cts-core, cts-media, cpal, rtrb, async-channel |
+| `cts-engine` | playback engine, audio output, render_frame, job runner, proxy and export jobs | cts-core, cts-media, cpal (with its `pipewire` feature), rtrb, async-channel |
 | `cts-app` | GTK UI, widgets, theme, command palette | everything above, gtk4 |
 
 The boundaries make the rules checkable by the compiler: the data model cannot accidentally use GTK, and only
@@ -259,11 +305,17 @@ Good:
 - Preview and export share decoding and rendering code, so they match.
 
 Bad, and what we do about it:
-- **Every displayed frame is copied once to RAM and once to the GPU** until zero-copy lands. With proxies at
-  540p this is small; with 1080p originals it costs roughly 1–2 CPU-seconds per 10 s of playback (benchmark).
-  Acceptable since smooth preview is nice to have.
-- **Colour correctness** of NV12 textures depends on passing the right colour description to GTK; a test clip
-  with known colours belongs in the first spike.
+- **Every displayed frame is copied once to RAM and once to the GPU** until zero-copy lands. With 1080p phone
+  originals (no proxies in the MVP) playback costs about 25–28 % of one core at 30 fps (spike S2), mostly for
+  the copy and the CPU scaling. Acceptable since smooth preview is nice to have; GPU scaling (see "Frame
+  display") cuts it about 5x if needed.
+- **Colour correctness** of NV12 textures depends on passing the right colour description to GTK. Spike S2
+  found that the file's own BT.709 transfer tag makes GTK lift mid-tones; the sRGB transfer tag fixes it (see
+  "Frame display").
+- **The PipeWire audio host** builds against libpipewire (installed) and needs clang (already required by
+  ADR 0002).
+- **Pause and seek take effect about one device latency later** (≈ 100 ms on HDMI, ≈ 250 ms on Bluetooth).
+  That keeps picture and sound together, but the owner may notice it, especially on Bluetooth.
 - **Multi-threading bugs** (stale frames, races) are the classic risk. Mitigation: no shared mutable state
   besides the audio clock and ring buffer; generation numbers for seeks; each thread owns its data.
 - **2 cores are tight** when playing while a proxy or export runs. Mitigation: low priority for heavy jobs,
@@ -291,6 +343,8 @@ Requirements this puts on the data model (ADRs 0004–0006):
 ## Follow-up work (first spikes, before MVP features)
 
 These validate the riskiest assumptions; each is small and can run in parallel. Suggested agent: `media-engineer`.
+Spikes 1–3 ran in Wave 0 and passed; results in [`docs/design/spike-results.md`](../design/spike-results.md).
+(The owner's phone turned out to record H.264, not HEVC; HEVC was tested on a generated clip.)
 
 1. **Decode-and-show spike:** open a real phone clip (HEVC, VFR, portrait) with `ffmpeg-next`, VAAPI decode,
    NV12 memory texture in a `gtk::Picture`. Done when: the clip plays upright with correct colours, CPU use is
@@ -314,3 +368,28 @@ Orchestrator defaults written in as decided; the owner can override any of them.
 4. **HDR:** the owner's phone records 8-bit SDR; 10-bit/HDR handling is backlog (ADR 0002). The spikes test the
    8-bit SDR path.
 5. **One timeline per project** for now.
+6. **Per-device audio offset** (for Bluetooth headphones): later, phase 2 (owner, step-04 checkpoint). The MVP
+   uses the latency the device reports.
+
+## Amendments (2026-12-02, after Wave 0 spikes)
+
+Approved by the owner at the step-04 checkpoint. Evidence: [`docs/design/spike-results.md`](../design/spike-results.md)
+and the spike reports it links. The text above already includes these changes.
+
+1. **Audio output:** cpal's PipeWire host first, ALSA as fallback; the clock is anchored on cpal's callback
+   timestamp. Measured clock jitter ±0.04 ms, against up to 29 ms (and backward steps) with ALSA. The PulseAudio
+   host is unusable.
+2. **Pause:** fade out 5 ms, then stop the stream; resume = start + fade in. Replaces "freezes the clock and stops
+   the audio stream", which clicked and repeated sound.
+3. **Seek:** fade out, discard old audio, wait for 2 buffers of new audio, then fade in. Ring items carry the
+   seek generation and the media position.
+4. **Late frames:** the decoder drops frames that would be late, not only the presenter. Never skip frames during
+   seek pre-roll.
+5. **Presentation time:** pick the frame for GTK's predicted presentation time, not "now". Never time video by
+   the wall clock while audio plays.
+6. **Colour:** SDR preview textures use the sRGB transfer tag, keeping the file's primaries, matrix and range.
+7. **CPU budget:** the GPU→RAM copy and CPU scaling cost more than decoding. GPU scaling and rotation
+   (`scale_vaapi`, `transpose_vaapi`) is an optional optimisation for M2 or Q4, before zero-copy.
+
+Also recorded: the per-device audio offset for Bluetooth is deferred to phase 2 (owner); the MVP uses the
+device-reported latency.
