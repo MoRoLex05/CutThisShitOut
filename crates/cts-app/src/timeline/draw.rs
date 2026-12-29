@@ -75,12 +75,12 @@ fn rect(x: f64, y: f64, w: f64, h: f64) -> graphene::Rect {
     graphene::Rect::new(x as f32, y as f32, w as f32, h as f32)
 }
 
-fn alpha(color: gdk::RGBA, a: f32) -> gdk::RGBA {
+pub(super) fn alpha(color: gdk::RGBA, a: f32) -> gdk::RGBA {
     gdk::RGBA::new(color.red(), color.green(), color.blue(), a)
 }
 
 impl Painter<'_> {
-    fn fill(&self, color: gdk::RGBA, x: f64, y: f64, w: f64, h: f64) {
+    pub(super) fn fill(&self, color: gdk::RGBA, x: f64, y: f64, w: f64, h: f64) {
         self.snapshot.append_color(&color, &rect(x, y, w, h));
     }
 

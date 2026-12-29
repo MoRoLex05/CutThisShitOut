@@ -4,10 +4,10 @@ use std::collections::BTreeMap;
 
 use cts_core::id::{ClipId, LinkId, MediaId, SequenceId, TrackId, TransitionId};
 use cts_core::model::{
-    Clip, ClipContent, Color, Fades, Fingerprint, MediaKind, MediaSource, Mix, Probe, Project,
-    QuickHash, RelPath, Repeat, RepeatMode, Sequence, SequenceSettings, Speed, TextSpec, Timing,
-    Track, Transition, TransitionKind, VideoInfo,
+    Clip, ClipContent, MediaKind, MediaSource, Mix, Probe, Project, RelPath, Repeat, RepeatMode,
+    Sequence, Speed, TextSpec, Timing, Track, Transition, TransitionKind, VideoInfo,
 };
+use cts_core::test_support;
 use cts_core::time::{FrameRate, Rational, Time, TimeRange};
 use cts_core::validate::{MAX_CANVAS_SIDE, ValidationError as E};
 
@@ -61,15 +61,8 @@ fn clip(id: u64, track: u64, start: i64, duration: i64) -> Clip {
         }
     };
     Clip {
-        id: cid(id),
-        track: tid(track),
-        start: t(start),
-        duration: t(duration),
-        link: None,
-        content,
         timing: play(Time::ZERO, Rational::from_integer(1)),
-        fades: Fades::default(),
-        effects: Vec::new(),
+        ..test_support::clip(cid(id), tid(track), t(start), t(duration), content)
     }
 }
 
@@ -79,15 +72,8 @@ fn project(clips: Vec<Clip>) -> Project {
     p.media.insert(
         mid(MEDIA),
         MediaSource {
-            id: mid(MEDIA),
             name: "a.mp4".into(),
             path: RelPath::new("media/a.mp4"),
-            imported_from: None,
-            fingerprint: Fingerprint {
-                size: 1,
-                quick_hash: QuickHash::from_bytes([0; 32]),
-            },
-            kind: MediaKind::Video,
             probe: Probe {
                 duration: Some(t(10)),
                 video: Some(VideoInfo {
@@ -104,6 +90,7 @@ fn project(clips: Vec<Clip>) -> Project {
                 }),
                 audio: Vec::new(),
             },
+            ..test_support::media(mid(MEDIA), MediaKind::Video)
         },
     );
     let id = SequenceId::from_u64(SEQ);
@@ -112,13 +99,7 @@ fn project(clips: Vec<Clip>) -> Project {
         Sequence {
             id,
             name: "Main".into(),
-            settings: SequenceSettings {
-                width: 1080,
-                height: 1920,
-                frame_rate: FrameRate::from_integer(30).unwrap(),
-                sample_rate: 48000,
-                background: Color::default(),
-            },
+            settings: test_support::settings(1080, 1920),
             video_tracks: vec![Track::new(tid(V1))],
             audio_tracks: vec![Track::new(tid(A1))],
             clips: clips.into_iter().map(|c| (c.id, c)).collect(),

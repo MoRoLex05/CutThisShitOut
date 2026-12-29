@@ -151,7 +151,7 @@ mod tests {
     fn drops_snap_to_edges_and_become_actions() {
         let seconds = |s: f64| Time::from_ticks((s * Time::TICKS_PER_SECOND as f64) as i64);
         let project = sample_project(3);
-        let sequence = project.sequences.values().next();
+        let sequence = project.sequence();
         let drop = |t, on| drop_position(sequence, seconds(20.0), seconds(t), seconds(0.2), on);
         assert_eq!(drop(9.1, true), (seconds(9.0), Some(seconds(9.0))));
         assert_eq!(drop(9.1, false), (seconds(9.1), None));

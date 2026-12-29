@@ -1,7 +1,8 @@
 //! Where a dragged clip or edge lands (ADR 0005, section 6, "Snapping while dragging"). Pure maths, no UI.
 //!
-//! Results always lie on the sequence's frame grid. The "Snap to clip edges" toggle (`edges_on`) covers clip
-//! edges, the playhead and 0. Snapping only picks a position; it never moves other clips.
+//! Results lie on the sequence's frame grid, except sound pushed against the start or end of the timeline. The
+//! "Snap to clip edges" toggle (`edges_on`) covers clip edges, the playhead and 0. Snapping only picks a position;
+//! it never moves other clips.
 //!
 //! - Dragging an edge: [`snap`], then `Command::Trim`.
 //! - Dragging a clip: [`snap_move`], then `Command::Move`.
@@ -58,22 +59,20 @@ impl SnapTargets {
                 at: frame_down(clip.start, rate),
                 kind: SnapKind::ClipStart(clip.id),
             });
-            if let Ok(end) = clip.start.checked_add(clip.duration) {
-                hits.push(SnapHit {
-                    at: frame_up(end, rate),
-                    kind: SnapKind::ClipEnd(clip.id),
-                });
-            }
+            hits.push(SnapHit {
+                at: frame_up(clip.end(), rate),
+                kind: SnapKind::ClipEnd(clip.id),
+            });
         }
         SnapTargets { rate, hits }
     }
 
     /// The targets for dragging `clip` or one of its edges: without the clip itself and its link partners.
     pub fn for_drag(sequence: &Sequence, playhead: Time, clip: ClipId) -> SnapTargets {
-        let mut exclude = vec![clip];
-        if let Some(link) = sequence.clips.get(&clip).and_then(|c| c.link) {
-            exclude = sequence.link_group(link);
-        }
+        let exclude = sequence
+            .clips
+            .get(&clip)
+            .map_or_else(|| vec![clip], |c| sequence.link_members(c));
         SnapTargets::collect(sequence, playhead, &exclude)
     }
 
@@ -272,7 +271,7 @@ mod tests {
     }
 
     fn seq(project: &Project) -> &Sequence {
-        project.sequences.values().next().unwrap()
+        project.sequence().unwrap()
     }
 
     fn apply(project: &mut Project, command: Command) {
@@ -356,7 +355,7 @@ mod tests {
             kind: TransitionKind::CrossFade,
             duration: f(4),
         };
-        let sequence = p.sequences.values_mut().next().unwrap();
+        let sequence = p.sequence_mut().unwrap();
         sequence.transitions.insert(transition.id, transition);
         let moved = |start| {
             let mut p = p.clone();
@@ -377,7 +376,7 @@ mod tests {
             clip(1, V1, f(10), f(40), Some(1)),
             clip(2, A1, f(10), f(40), Some(1)),
         ]);
-        let sequence = p.sequences.values_mut().next().unwrap();
+        let sequence = p.sequence_mut().unwrap();
         sequence.clips.get_mut(&id(1)).unwrap().fades.fade_in = f(12);
         let trim = |to| Command::Trim {
             clip: id(1),
@@ -393,7 +392,7 @@ mod tests {
             "the clip's length"
         );
 
-        p.sequences.values_mut().next().unwrap().audio_tracks[0].locked = true;
+        p.sequence_mut().unwrap().audio_tracks[0].locked = true;
         let mut ids = SequentialIds::new();
         assert!(trim(f(12)).apply(&mut p, &mut ids).is_err());
         let start = f(100);

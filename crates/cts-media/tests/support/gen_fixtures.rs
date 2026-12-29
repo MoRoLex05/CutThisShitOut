@@ -8,8 +8,9 @@
 //! ```
 //!
 //! Files are cached in `target/tmp/cts-gen-fixtures/`. The name carries a hash of the recipe, so a changed
-//! recipe never reuses an old file. Each file is written under a name unique to this process and call, then
-//! renamed, so test binaries running in parallel never see half a file.
+//! recipe never reuses an old file. Within a process a lock lets one file be made at a time. Each file is
+//! written under a name unique to this process and call, then renamed, so test binaries running in parallel
+//! never see half a file.
 //!
 //! The generators panic if `ffmpeg` fails; call [`tools_available`] first to skip instead. Nothing is played
 //! or recorded.
@@ -20,6 +21,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 /// Frame rate of [`cfr`], [`cfr_video_only`], [`portrait_rotated`] and [`flash_beep`].
 pub const FPS: u32 = 30;
@@ -52,12 +54,20 @@ pub const FLASH_BEEP_FRAMES: u32 = 150;
 
 /// True if `ffmpeg` and `ffprobe` can be run.
 pub fn tools_available() -> bool {
-    ["ffmpeg", "ffprobe"].iter().all(|tool| {
-        Command::new(tool)
-            .arg("-version")
-            .output()
-            .is_ok_and(|out| out.status.success())
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVAILABLE.get_or_init(|| {
+        ["ffmpeg", "ffprobe"].iter().all(|tool| {
+            Command::new(tool)
+                .arg("-version")
+                .output()
+                .is_ok_and(|out| out.status.success())
+        })
     })
+}
+
+/// `ffmpeg` arguments in one text, split at spaces (no shell, so no quoting).
+pub fn words(text: &str) -> Vec<&str> {
+    text.split_whitespace().collect()
 }
 
 /// 2 s, 320x240, constant 30 fps H.264 (B-frames, keyframe every 15) with a 48 kHz AAC tone.
@@ -239,6 +249,9 @@ pub fn cache_dir() -> PathBuf {
 
 fn cached(name: &str, args: Vec<OsString>) -> PathBuf {
     static CALLS: AtomicU32 = AtomicU32::new(0);
+    // One generator at a time within this binary, so parallel tests don't encode the same clip twice.
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _guard = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut hasher = DefaultHasher::new();
     args.hash(&mut hasher);
     let file = format!("{:016x}-{name}", hasher.finish());

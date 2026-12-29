@@ -1,12 +1,12 @@
 //! Video and its audio: detaching and muting.
 
-use super::place::{check_unlocked, link_members, refused, sequence_of_clip};
+use super::tools::{check_unlocked, link_members, refused, sequence_of_clip};
 use super::{EditError, Outcome};
 use crate::id::ClipId;
 use crate::model::{ClipContent, Project};
 
 pub(super) fn detach_audio(project: &mut Project, clip: ClipId) -> Result<Outcome, EditError> {
-    let sequence = sequence_of_clip(project, clip)?;
+    let (sequence, _) = sequence_of_clip(project, clip)?;
     if sequence.clips[&clip].link.is_none() {
         return refused("This clip has no linked audio");
     }
@@ -18,7 +18,7 @@ pub(super) fn detach_audio(project: &mut Project, clip: ClipId) -> Result<Outcom
     for id in members {
         if let Some(member) = sequence.clips.get_mut(&id) {
             member.link = None;
-            if matches!(member.content, ClipContent::Audio { .. }) {
+            if member.content.is_audio() {
                 outcome.select.push(id);
             }
         }
@@ -32,12 +32,12 @@ pub(super) fn set_muted(
     clip: ClipId,
     muted: bool,
 ) -> Result<Outcome, EditError> {
-    let sequence = sequence_of_clip(project, clip)?;
+    let (sequence, _) = sequence_of_clip(project, clip)?;
     let mut targets = link_members(sequence, clip)?;
-    if matches!(sequence.clips[&clip].content, ClipContent::Audio { .. }) {
+    if sequence.clips[&clip].content.is_audio() {
         targets = vec![clip];
     }
-    targets.retain(|id| matches!(sequence.clips[id].content, ClipContent::Audio { .. }));
+    targets.retain(|id| sequence.clips[id].content.is_audio());
     if targets.is_empty() {
         return refused("This clip has no sound");
     }

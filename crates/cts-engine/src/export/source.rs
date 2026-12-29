@@ -73,11 +73,11 @@ pub(super) fn media_name(timeline: &Timeline, media: MediaId) -> String {
 
 /// The clips on enabled tracks.
 pub(super) fn enabled_clips(sequence: &Sequence) -> impl Iterator<Item = &Clip> {
-    let tracks = || sequence.video_tracks.iter().chain(&sequence.audio_tracks);
-    sequence
-        .clips
-        .values()
-        .filter(move |clip| tracks().any(|track| track.id == clip.track && track.enabled))
+    sequence.clips.values().filter(|clip| {
+        sequence
+            .tracks()
+            .any(|track| track.id == clip.track && track.enabled)
+    })
 }
 
 /// True for an audio clip that makes a sound.
@@ -87,10 +87,8 @@ pub(super) fn is_audible(clip: &Clip) -> bool {
 
 /// The number of frames that start before the end of the last enabled clip.
 pub(super) fn frame_count(sequence: &Sequence, rate: FrameRate) -> Result<i64, TimeError> {
-    let mut end = Time::ZERO;
-    for clip in enabled_clips(sequence) {
-        end = end.max(clip.start.checked_add(clip.duration)?);
-    }
+    let ends = enabled_clips(sequence).map(Clip::end);
+    let end = ends.fold(Time::ZERO, Time::max);
     let number = end.frame_floor(rate);
     Ok(if Time::from_frame(number, rate)? < end {
         number + 1
@@ -143,7 +141,7 @@ impl<'a> Renderer<'a> {
     /// stay untouched, and BT.709 otherwise.
     pub(super) fn colour(&mut self) -> Result<ColourInfo, JobError> {
         let plan = self.plan;
-        let Some(sequence) = plan.timeline.project.sequences.values().next() else {
+        let Some(sequence) = plan.timeline.project.sequence() else {
             return Ok(BT709);
         };
         let mut clips: Vec<(MediaId, &Clip)> = enabled_clips(sequence)

@@ -54,7 +54,7 @@ pub(super) fn mix_samples(
 ) {
     out.fill(0.0);
     // Exactly one per project (ADR 0003).
-    let Some(sequence) = project.sequences.values().next() else {
+    let Some(sequence) = project.sequence() else {
         return;
     };
     let end = first.saturating_add((out.len() / OUTPUT_CHANNELS) as i64);

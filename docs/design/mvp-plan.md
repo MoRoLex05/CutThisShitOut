@@ -211,15 +211,13 @@ Starts when S1 is done. It doesn't wait for the spikes.
     `projects_dir()` (`videos_dir()/CutThisShitOut`), `state_dir()` (`glib::user_state_dir()/cutthisshitout`),
     and the other XDG places the browser shows. **The only place** in the workspace that asks the system for
     folders; everything else receives `PathBuf`s.
-  - `InlineBar`: a reusable in-window bar (message, up to three buttons, an optional checkbox, an optional
-    progress bar) shown at the top of a panel or above the timeline. Never a window. Later tasks use it for the
+  - `InlineBar`: a reusable in-window bar (message, up to three buttons, an optional checkbox)
+    shown at the top of a panel or above the timeline. Never a window. Later tasks use it for the
     Copy/Link question, "file changed outside the app", "ffmpeg missing" and short notices.
 - **Done when:** runs on Hyprland with no GTK warnings in the terminal; the layout matches the sketch and resizes
-  sensibly down to 1280×720; an `InlineBar` demo appears with `--ui-demo`; a screenshot is added to the update
-  note.
+  sensibly down to 1280×720; a screenshot is added to the update note.
 
-**Owner can try:** `cargo run -p cts-app` opens the dark window with the empty layout (`-- --ui-demo` also shows an
-inline bar). `cargo test -p cts-core` runs the time, id and atomic-write tests; `crates/cts-core/src/time.rs` is a
+**Owner can try:** `cargo run -p cts-app` opens the dark window with the empty layout. `cargo test -p cts-core` runs the time, id and atomic-write tests; `crates/cts-core/src/time.rs` is a
 good first file to read.
 
 ---
@@ -421,7 +419,7 @@ editing, so this checks the file format and validation on real media.)
   C7's change sets. A bug here gives a visible, undoable wrong edit, not lost data. The tests come from Q2 in
   parallel. **Depends on:** C4, C5, C7.
 - **Files:** `crates/cts-core/src/edit/mod.rs` (adds variants to C7's enum), `crates/cts-core/src/edit/{media.rs,
-  place.rs, split.rs, delete.rs, gaps.rs, link.rs, settings.rs}`.
+  place.rs, split.rs, delete.rs, gaps.rs, link.rs, settings.rs}`; shared helpers in `tools.rs` (since step 08).
 - **Contract:** `Command` variants:
   - `AddMedia { media }`
   - `AddToTimeline { media, at }`: creates video + linked audio, **overwrites** whatever it covers (including
@@ -434,7 +432,7 @@ editing, so this checks the file format and validation on real media.)
   - `SetMuted { clip, muted }`
   - `SetSequenceSettings { .. }`: a frame-rate change snaps the edges
 
-  `place.rs` exports the overwrite helper `clear_range(&mut Sequence, tracks, TimeRange)`, which C10 reuses. All
+  `tools.rs` holds the overwrite helper `clear_range(&mut Sequence, tracks, TimeRange)`, which C10 reuses. All
   commands act on link groups and snap video edges to the frame grid. Commands return an optional user-facing
   `Notice` (for example "Gap shortened to 1.2 s: A1 is in the way").
 - **Done when:** every row of the ADR 0005 gap and overwrite descriptions and every linked-clips bullet has a
@@ -549,21 +547,19 @@ editing, so this checks the file format and validation on real media.)
 
 ### A3. Timeline widget: drawing and hit testing
 - **Agent:** `ui-builder` (Sonnet, tier 2, score 4: scope 1, ambiguity 1, risk 1, domain 1). **Depends on:** A1,
-  C4, C6 (to load a folder for the demo flag).
+  C4, C6.
 - **Files:** `crates/cts-app/src/timeline/{mod.rs, imp.rs, draw.rs, hit.rs}` (a custom GObject widget,
   ADR 0001).
 - **Contract:** draws with `snapshot()`: a time ruler with timecodes; track headers V1 and A1; clips (name,
   link marker, muted icon, missing badge, selected state, trim handles on hover); gaps (highlighted on hover); the
   playhead. Zoom with Ctrl+wheel around the mouse, horizontal scroll. Hit testing reports what is under a point:
   clip body, clip In/Out edge, gap, ruler, empty track. Signals: `clip-clicked(ClipId, modifiers)`,
-  `clip-context(ClipId)`, `gap-context(TrackId, TimeRange)`, `ruler-dragged(Time)`. It has no editing logic;
-  dragging is A10. Developer flag: `cts-app --timeline-demo <project folder>` shows a project read-only in the
-  widget.
+  `ruler-dragged(Time)`. It has no editing logic; dragging is A10.
 - **Done when:** a 500-clip project redraws in under 4 ms per frame (GTK inspector); zoom keeps the point under
   the mouse fixed; the drawn gaps equal `Sequence::gaps()`; edge hit zones are at least 6 px wide at every zoom.
 
 **Owner can try:** `cargo run -p cts-engine --example export -- <project folder from Wave 3> --out-dir /tmp/cts`
-turns your demo project into a real (silent) MP4 you can play. `cargo run -p cts-app -- --timeline-demo <project
+turns your demo project into a real (silent) MP4 you can play. `cargo run -p cts-app -- <project
 folder>` shows its timeline: zoom and scroll work, editing doesn't yet.
 
 ---

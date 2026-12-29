@@ -2,10 +2,10 @@
 
 use std::collections::BTreeSet;
 
-use super::place::{check_unlocked, link_members, sequence_of_clip, tidy};
+use super::tools::{check_unlocked, link_members, sequence_of_clip, tidy};
 use super::{EditError, Outcome};
 use crate::id::ClipId;
-use crate::model::{ClipContent, Project};
+use crate::model::Project;
 
 /// Deleting a picture takes its link partners with it. Deleting an audio clip takes only that clip, which is
 /// how just the sound of a video is removed.
@@ -13,8 +13,8 @@ pub(super) fn delete(project: &mut Project, clips: &[ClipId]) -> Result<Outcome,
     // Collect everything first: a clip listed twice, or along with its partner, must not be "not found".
     let mut doomed = BTreeSet::new();
     for &id in clips {
-        let sequence = sequence_of_clip(project, id)?;
-        let audio = matches!(sequence.clips[&id].content, ClipContent::Audio { .. });
+        let (sequence, _) = sequence_of_clip(project, id)?;
+        let audio = sequence.clips[&id].content.is_audio();
         if audio {
             doomed.insert(id);
         } else {

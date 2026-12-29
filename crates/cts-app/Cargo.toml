@@ -15,3 +15,6 @@ serde_json = "1"
 
 [build-dependencies]
 glib-build-tools = "0.22"
+
+[dev-dependencies]
+cts-core = { path = "../cts-core", features = ["test-support"] }

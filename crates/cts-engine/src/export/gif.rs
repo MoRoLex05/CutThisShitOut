@@ -71,8 +71,7 @@ pub(super) fn export(
 }
 
 fn describe(step: GifStep) -> String {
-    let fps = step.rate.as_rational();
-    let fps = *fps.numer() as f64 / *fps.denom() as f64;
+    let fps = step.rate.as_f64();
     format!(
         "{} × {}, {} fps, {} colours",
         step.size.0,

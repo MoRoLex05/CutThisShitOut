@@ -2,10 +2,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use super::place::{check_unlocked, clamp_fades, covered, link_members, refused, reshaped, tidy};
+use super::tools::{Reshape, check_unlocked, covered, link_members, refused, reshaped, tidy};
 use super::{EditError, Outcome};
 use crate::id::{ClipId, MediaId};
-use crate::model::{Clip, ClipContent, MediaSource, Project, Sequence, SequenceSettings, Timing};
+use crate::model::{Clip, MediaSource, Project, Sequence, SequenceSettings};
+use crate::snap::{frame_down, frame_up};
 use crate::time::{FrameRate, Time, TimeRange};
 use crate::validate::MAX_CANVAS_SIDE;
 use crate::validate::source_length;
@@ -37,26 +38,6 @@ pub(super) fn apply(
     Ok(())
 }
 
-fn is_picture(clip: &Clip) -> bool {
-    !matches!(clip.content, ClipContent::Audio { .. })
-}
-
-/// The frame start at or after `t`.
-fn frame_ceil(t: Time, rate: FrameRate) -> Result<Time, EditError> {
-    let floor = Time::from_frame(t.frame_floor(rate), rate)?;
-    if floor >= t {
-        return Ok(floor);
-    }
-    Ok(Time::from_frame(
-        t.frame_floor(rate).saturating_add(1),
-        rate,
-    )?)
-}
-
-fn frame_down(t: Time, rate: FrameRate) -> Result<Time, EditError> {
-    Ok(Time::from_frame(t.frame_floor(rate), rate)?)
-}
-
 /// Snaps the edges of every picture clip to the grid of `rate`, earliest first. Link partners get the same
 /// change at both edges, so they stay in step. Audio without a picture keeps its edges and is never covered.
 ///
@@ -68,7 +49,11 @@ fn snap_edges(
     rate: FrameRate,
 ) -> Result<(), EditError> {
     let old = sequence.clone();
-    let mut pictures: Vec<&Clip> = old.clips.values().filter(|c| is_picture(c)).collect();
+    let mut pictures: Vec<&Clip> = old
+        .clips
+        .values()
+        .filter(|c| !c.content.is_audio())
+        .collect();
     pictures.sort_by_key(|c| (c.start, c.id));
     let mut new_ends: HashMap<ClipId, Time> = HashMap::new();
     let mut done: HashMap<ClipId, Clip> = HashMap::new();
@@ -94,7 +79,7 @@ fn snap_edges(
                 let old_end = covered(previous)?.end;
                 let end = *new_ends.get(&previous.id).unwrap_or(&old_end);
                 lower = lower.max(end.checked_add(to_start)?);
-                if *id == reference.id && is_picture(previous) && old_end == own.start {
+                if *id == reference.id && !previous.content.is_audio() && old_end == own.start {
                     touching = Some(end);
                 }
             }
@@ -102,16 +87,15 @@ fn snap_edges(
             if let Some(next) = track.get(index + 1)
                 && !link_members(&old, next.id)?
                     .iter()
-                    .any(|n| is_picture(&old.clips[n]))
+                    .any(|n| !old.clips[n].content.is_audio())
             {
                 upper = upper.min(next.start.checked_add(to_end)?);
             }
-            let length = match member.content {
-                ClipContent::Visual { media: m, .. } | ClipContent::Audio { media: m, .. } => {
-                    media.get(&m).and_then(source_length)
-                }
-                ClipContent::Text { .. } => None,
-            };
+            let length = member
+                .content
+                .media()
+                .and_then(|m| media.get(&m))
+                .and_then(source_length);
             let limits = member.source_trim_limits(length);
             if let Some(limit) = limits.earliest_start {
                 let limit = limit.checked_add(to_start)?;
@@ -125,20 +109,17 @@ fn snap_edges(
 
         let start = match touching {
             Some(end) => end,
-            None => span
-                .start
-                .snap_to_frame(rate)?
-                .max(frame_ceil(lower, rate)?),
+            None => span.start.snap_to_frame(rate)?.max(frame_up(lower, rate)),
         };
         let one_frame = Time::from_frame(start.frame_floor(rate).saturating_add(1), rate)?;
         let mut end = span.end.snap_to_frame(rate)?.max(one_frame);
         if upper != Time::MAX {
-            end = end.min(frame_down(upper, rate)?);
+            end = end.min(frame_down(upper, rate));
         }
         if let (Some(earliest), Some(latest)) = (earliest, latest) {
             let room = latest.checked_sub(earliest)?;
             if end.checked_sub(start)? > room {
-                end = frame_down(start.checked_add(room)?, rate)?;
+                end = frame_down(start.checked_add(room)?, rate);
             }
         }
         if end < one_frame {
@@ -161,14 +142,7 @@ fn snap_edges(
             if range != own {
                 check_unlocked(&old, member.track)?;
                 member.start = member.start.checked_add(slip)?;
-                let fades = member.fades.clone();
-                member = reshaped(&member, range)?;
-                member.fades = fades;
-                clamp_fades(&mut member);
-                // Text and stills have no source start to respect, and rounding can leave -1 tick.
-                if let Timing::Play { source_in, .. } = &mut member.timing {
-                    *source_in = (*source_in).max(Time::ZERO);
-                }
+                member = reshaped(&member, range, Reshape::Regrid)?;
             }
             new_ends.insert(*id, range.end);
             done.insert(*id, member);
@@ -251,11 +225,11 @@ mod tests {
                     at: end,
                 };
                 let added = place.apply(&mut project, &mut ids).unwrap().select;
-                let sequence = project.sequences.values().next().unwrap();
+                let sequence = project.sequence().unwrap();
                 end = covered(&sequence.clips[&added[0]]).unwrap().end;
             }
             for _ in 0..8 {
-                let sequence = project.sequences.values().next().unwrap();
+                let sequence = project.sequence().unwrap();
                 let mut settings = sequence.settings.clone();
                 let (n, d) = rates[rng.random_range(0..rates.len())];
                 settings.frame_rate = FrameRate::from_fraction(n, d).unwrap();
@@ -265,7 +239,7 @@ mod tests {
                     .validate()
                     .unwrap_or_else(|e| panic!("{seed}: {e:?}"));
 
-                let sequence = project.sequences.values().next().unwrap();
+                let sequence = project.sequence().unwrap();
                 let video = sequence.clips_on(sequence.video_tracks[0].id);
                 for pair in video.windows(2) {
                     assert_eq!(covered(pair[0]).unwrap().end, pair[1].start, "seed {seed}");

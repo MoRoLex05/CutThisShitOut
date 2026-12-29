@@ -111,17 +111,19 @@ impl From<SequenceFile> for Sequence {
     }
 }
 
-/// The time a clip covers. Saturates instead of failing on values that validation refuses anyway.
-fn covered(clip: &Clip) -> TimeRange {
-    let end = clip.start.ticks().saturating_add(clip.duration.ticks());
-    TimeRange {
-        start: clip.start,
-        end: Time::from_ticks(end),
-    }
-}
-
 /// Read-only questions about what is where. All ranges are half-open, so touching is not overlapping.
 impl Sequence {
+    /// All tracks: video, then audio.
+    pub fn tracks(&self) -> impl Iterator<Item = &Track> {
+        self.video_tracks.iter().chain(&self.audio_tracks)
+    }
+
+    /// Where the last clip ends, on any track. 0 without clips.
+    pub fn end(&self) -> Time {
+        let ends = self.clips.values().map(Clip::end);
+        ends.max().unwrap_or(Time::ZERO)
+    }
+
     /// The clips on `track`, in time order (ties by id).
     pub fn clips_on(&self, track: TrackId) -> Vec<&Clip> {
         let mut clips: Vec<&Clip> = self.clips.values().filter(|c| c.track == track).collect();
@@ -132,7 +134,7 @@ impl Sequence {
     /// The clips on `track` that share some time with `range`, in time order. Nothing for an empty range.
     pub fn clips_in(&self, track: TrackId, range: TimeRange) -> Vec<&Clip> {
         let mut clips = self.clips_on(track);
-        clips.retain(|c| !range.is_empty() && covered(c).overlaps(range));
+        clips.retain(|c| !range.is_empty() && c.range().overlaps(range));
         clips
     }
 
@@ -140,20 +142,19 @@ impl Sequence {
     pub fn clip_at(&self, track: TrackId, t: Time) -> Option<&Clip> {
         self.clips_on(track)
             .into_iter()
-            .find(|c| covered(c).contains(t))
+            .find(|c| c.range().contains(t))
     }
 
     /// The empty stretches of `track`, in time order: from 0 to its first clip, between clips, and from its
     /// last clip to the end of the sequence (the latest clip end on any track). Nothing for a track that
     /// doesn't exist.
     pub fn gaps(&self, track: TrackId) -> Vec<TimeRange> {
-        let mut tracks = self.video_tracks.iter().chain(&self.audio_tracks);
-        if !tracks.any(|t| t.id == track) {
+        if !self.tracks().any(|t| t.id == track) {
             return Vec::new();
         }
         let mut gaps = Vec::new();
         let mut cursor = Time::ZERO;
-        for range in self.clips_on(track).into_iter().map(covered) {
+        for range in self.clips_on(track).into_iter().map(Clip::range) {
             if range.start > cursor {
                 gaps.push(TimeRange {
                     start: cursor,
@@ -162,11 +163,17 @@ impl Sequence {
             }
             cursor = cursor.max(range.end);
         }
-        let end = self.clips.values().map(|c| covered(c).end).max();
-        if let Some(end) = end.filter(|&end| end > cursor) {
+        let end = self.end();
+        if end > cursor {
             gaps.push(TimeRange { start: cursor, end });
         }
         gaps
+    }
+
+    /// The clip and its link partners, in id order.
+    pub fn link_members(&self, clip: &Clip) -> Vec<ClipId> {
+        clip.link
+            .map_or_else(|| vec![clip.id], |link| self.link_group(link))
     }
 
     /// The ids of the clips that share `link`, in id order.

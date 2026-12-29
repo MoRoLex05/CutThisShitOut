@@ -13,3 +13,6 @@ thiserror = "2"
 cpal = { version = "0.18", features = ["pipewire"] }
 # Lock-free ring buffer between the audio thread and the audio callback.
 rtrb = "0.4"
+
+[dev-dependencies]
+cts-core = { path = "../cts-core", features = ["test-support"] }

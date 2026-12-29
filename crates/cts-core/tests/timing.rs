@@ -4,9 +4,10 @@ use std::collections::BTreeMap;
 
 use cts_core::id::{ClipId, MediaId, SequenceId, TrackId};
 use cts_core::model::{
-    Clip, ClipContent, Color, Fades, Look, Mix, Motion, Repeat, RepeatMode, Sequence,
-    SequenceSettings, Speed, Timing, Track,
+    Clip, ClipContent, Fades, Mix, Motion, Repeat, RepeatMode, Sequence, SequenceSettings, Speed,
+    Timing, Track,
 };
+use cts_core::test_support;
 use cts_core::time::{FrameRate, Rational, Time, TimeRange};
 
 const TPS: i64 = Time::TICKS_PER_SECOND;
@@ -48,18 +49,14 @@ fn repeat(length: Time, mode: RepeatMode) -> Option<Repeat> {
 
 fn clip(id: u64, track: u64, start: Time, duration: Time, timing: Timing) -> Clip {
     Clip {
-        id: ClipId::from_u64(id),
-        track: TrackId::from_u64(track),
-        start,
-        duration,
-        link: None,
-        content: ClipContent::Visual {
-            media: MediaId::from_u64(9),
-            look: Look::default(),
-        },
         timing,
-        fades: Fades::default(),
-        effects: Vec::new(),
+        ..test_support::clip(
+            ClipId::from_u64(id),
+            TrackId::from_u64(track),
+            start,
+            duration,
+            test_support::visual(MediaId::from_u64(9)),
+        )
     }
 }
 
@@ -79,11 +76,8 @@ fn sequence(clips: Vec<Clip>) -> Sequence {
         id: SequenceId::from_u64(1),
         name: "s".to_owned(),
         settings: SequenceSettings {
-            width: 1080,
-            height: 1920,
             frame_rate: fps30(),
-            sample_rate: 48000,
-            background: Color::default(),
+            ..test_support::settings(1080, 1920)
         },
         video_tracks: vec![track(1), track(2)],
         audio_tracks: vec![track(3), track(4)],

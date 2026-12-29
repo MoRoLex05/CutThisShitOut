@@ -1,6 +1,6 @@
 //! The media list.
 
-use super::place::refused;
+use super::tools::refused;
 use super::{EditError, Outcome};
 use crate::model::{MediaSource, Project, is_positive_rational};
 use crate::time::Time;

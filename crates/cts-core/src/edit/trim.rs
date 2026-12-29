@@ -2,8 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use super::move_clip::{is_picture, reference_clip, sequence_and_media, source_limits, with_edges};
-use super::place::{check_unlocked, covered, link_members, tidy};
+use super::move_clip::{reference_clip, source_limits};
+use super::tools::{
+    Reshape, check_unlocked, covered, link_members, reshaped, sequence_of_clip, tidy,
+};
 use super::{EditError, Outcome};
 use crate::id::{ClipId, MediaId};
 use crate::model::{Clip, MediaSource, Project, Sequence};
@@ -35,7 +37,7 @@ pub(super) fn trim(
     edge: Edge,
     to: Time,
 ) -> Result<Outcome, EditError> {
-    let (sequence, media) = sequence_and_media(project, clip)?;
+    let (sequence, media) = sequence_of_clip(project, clip)?;
     let members = link_members(sequence, clip)?;
     // How far the edge can go backwards (<= 0) and forwards (>= 0).
     let (mut back, mut ahead) = (Time::MIN, Time::MAX);
@@ -53,7 +55,7 @@ pub(super) fn trim(
     let to = to.max(Time::ZERO);
     let rate = sequence.settings.frame_rate;
     let (mut first, mut last) = (from.checked_add(back)?, from.checked_add(ahead)?);
-    if is_picture(reference) {
+    if !reference.content.is_audio() {
         (first, last) = (frame_up(first, rate), frame_down(last, rate));
     } else if to == named {
         // Sound may end between two frames. Letting go where it was must not shift it.
@@ -77,7 +79,7 @@ pub(super) fn trim(
             Edge::In => range.start = range.start.checked_add(shift)?,
             Edge::Out => range.end = range.end.checked_add(shift)?,
         }
-        let new = with_edges(member, range)?;
+        let new = reshaped(member, range, Reshape::Stretch)?;
         sequence.clips.insert(*id, new);
     }
     tidy(sequence);
@@ -108,7 +110,7 @@ fn room(
             for other in neighbours.filter(|c| c.start < now.start) {
                 first = first.max(covered(other)?.end);
             }
-            let last = if is_picture(clip) {
+            let last = if !clip.content.is_audio() {
                 // The start of the last frame.
                 frame_down(now.end.checked_sub(Time::from_ticks(1))?, rate)
             } else {
@@ -121,10 +123,11 @@ fn room(
             for other in neighbours.filter(|c| c.start >= now.end) {
                 last = last.min(other.start);
             }
-            let first = if is_picture(clip) {
+            let first = if !clip.content.is_audio() {
                 frame_up(now.start.checked_add(Time::from_ticks(1))?, rate)
             } else {
-                now.start.checked_add(one)?
+                // Less than a frame before the largest time, a clip cannot get a whole one.
+                now.start.checked_add(one).unwrap_or(now.end)
             };
             (first, last)
         }

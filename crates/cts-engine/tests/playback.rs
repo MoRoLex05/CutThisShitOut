@@ -16,11 +16,9 @@ use std::time::{Duration, Instant};
 
 use cts_core::file::fingerprint;
 use cts_core::id::{ClipId, MediaId, SequenceId, TrackId};
-use cts_core::model::{
-    Clip, ClipContent, Color, Fades, Fingerprint, Look, MediaKind, MediaSource, Probe, Project,
-    QuickHash, RelPath, Sequence, SequenceSettings, Speed, Timing, Track,
-};
-use cts_core::time::{FrameRate, Rational, Time};
+use cts_core::model::{Clip, Color, MediaKind, Project, Sequence, Track};
+use cts_core::test_support;
+use cts_core::time::{Rational, Time};
 use cts_engine::clock::{ClockReader, MasterClock};
 use cts_engine::jobs::{Job, JobEventKind, JobRunner, index_path};
 use cts_engine::playback::{
@@ -45,22 +43,14 @@ fn frame_time(n: i64) -> Time {
 /// A clip at `start` for `length` sequence frames, showing media `media` from `source_in` (all in 1/30 s).
 fn clip(media: u64, start: i64, length: i64, source_in: i64) -> Clip {
     Clip {
-        id: ClipId::from_u64(1 + start as u64),
-        track: TrackId::from_u64(1),
-        start: frame_time(start),
-        duration: frame_time(length),
-        link: None,
-        content: ClipContent::Visual {
-            media: MediaId::from_u64(media),
-            look: Look::default(),
-        },
-        timing: Timing::Play {
-            source_in: frame_time(source_in),
-            speed: Speed::default(),
-            repeat: None,
-        },
-        fades: Fades::default(),
-        effects: Vec::new(),
+        timing: test_support::play(frame_time(source_in)),
+        ..test_support::clip(
+            ClipId::from_u64(1 + start as u64),
+            TrackId::from_u64(1),
+            frame_time(start),
+            frame_time(length),
+            test_support::visual(MediaId::from_u64(media)),
+        )
     }
 }
 
@@ -69,18 +59,7 @@ fn timeline(size: (u32, u32), files: &[(MediaKind, Option<&Path>)], clips: Vec<C
     let mut project = Project::new("test");
     let mut paths = HashMap::new();
     for (id, (kind, path)) in (1..).map(MediaId::from_u64).zip(files) {
-        let source = MediaSource {
-            id,
-            name: String::new(),
-            path: RelPath::new(format!("media/{id}")),
-            imported_from: None,
-            fingerprint: Fingerprint {
-                size: 0,
-                quick_hash: QuickHash::from_bytes([0; 32]),
-            },
-            kind: kind.clone(),
-            probe: Probe::default(),
-        };
+        let source = test_support::media(id, kind.clone());
         project.media.insert(id, source);
         if let Some(path) = path {
             paths.insert(id, path.to_path_buf());
@@ -89,13 +68,7 @@ fn timeline(size: (u32, u32), files: &[(MediaKind, Option<&Path>)], clips: Vec<C
     let sequence = Sequence {
         id: SequenceId::from_u64(1),
         name: String::new(),
-        settings: SequenceSettings {
-            width: size.0,
-            height: size.1,
-            frame_rate: FrameRate::from_integer(30).unwrap(),
-            sample_rate: 48_000,
-            background: Color::default(),
-        },
+        settings: test_support::settings(size.0, size.1),
         video_tracks: vec![Track::new(TrackId::from_u64(1))],
         audio_tracks: Vec::new(),
         clips: clips.into_iter().map(|clip| (clip.id, clip)).collect(),

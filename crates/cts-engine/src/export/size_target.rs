@@ -65,7 +65,7 @@ impl Mp4Ladder {
         Mp4Ladder {
             limit: limit as f64,
             seconds,
-            fps: fps(rate),
+            fps: rate.as_f64(),
             rungs: rungs.into_iter(),
             current: None,
         }
@@ -117,11 +117,6 @@ impl Mp4Ladder {
             return Some(step);
         }
     }
-}
-
-fn fps(rate: FrameRate) -> f64 {
-    let rate = rate.as_rational();
-    *rate.numer() as f64 / *rate.denom() as f64
 }
 
 /// Settings of one GIF attempt.
@@ -284,7 +279,7 @@ mod tests {
     /// A made-up GIF whose size grows with everything.
     fn bytes(step: GifStep) -> u64 {
         let pixels = u64::from(step.size.0) * u64::from(step.size.1);
-        pixels * fps(step.rate) as u64 * u64::from(step.colours.ilog2())
+        pixels * step.rate.as_f64() as u64 * u64::from(step.colours.ilog2())
     }
 
     #[test]

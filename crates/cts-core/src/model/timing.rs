@@ -278,7 +278,7 @@ impl Clip {
         let (Some(covered), Some(ruler)) = (self.covered(), Ruler::new(speed)) else {
             return TrimLimits {
                 earliest_start: Some(self.start),
-                latest_end: Some(self.start.checked_add(self.duration).unwrap_or(self.start)),
+                latest_end: Some(self.end()),
             };
         };
         // Source ticks unused before and after the span the clip plays now.

@@ -38,8 +38,7 @@ const MAX_SIDE: u32 = 8192;
 
 /// "29.97 fps", "30 fps".
 fn rate_label(rate: FrameRate) -> String {
-    let r = rate.as_rational();
-    let value = format!("{:.3}", *r.numer() as f64 / *r.denom() as f64);
+    let value = format!("{:.3}", rate.as_f64());
     let value = value.trim_end_matches('0').trim_end_matches('.');
     format!("{value} fps")
 }

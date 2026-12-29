@@ -7,11 +7,9 @@ use gtk::subclass::prelude::*;
 use gtk::{gdk, graphene, gsk};
 
 use super::Timeline;
-use super::draw::Painter;
+use super::draw::{Painter, alpha};
 use super::hit::{HEADER_W, Lane, Lanes, RULER_H};
-use crate::app::App;
 use crate::theme;
-use crate::window::Ui;
 
 /// What is drawn on top of the clips while something is dragged.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -32,15 +30,6 @@ pub struct Ghost {
 pub(super) fn show(timeline: &Timeline, ghost: Option<Ghost>) {
     timeline.imp().ghost.replace(ghost);
     timeline.queue_draw();
-}
-
-fn alpha(color: gdk::RGBA, a: f32) -> gdk::RGBA {
-    gdk::RGBA::new(color.red(), color.green(), color.blue(), a)
-}
-
-fn fill(painter: &Painter, color: gdk::RGBA, x: f64, y: f64, w: f64, h: f64) {
-    let area = graphene::Rect::new(x as f32, y as f32, w as f32, h as f32);
-    painter.snapshot.append_color(&color, &area);
 }
 
 /// The part of `range` on `lane` that is on screen.
@@ -110,8 +99,8 @@ impl Ghost {
                 return;
             }
             let height = lanes.height() - RULER_H;
-            fill(painter, color, x - 0.5, RULER_H, 1.0, height);
-            fill(painter, color, x - head / 2.0, RULER_H, head, 4.0);
+            painter.fill(color, x - 0.5, RULER_H, 1.0, height);
+            painter.fill(color, x - head / 2.0, RULER_H, head, 4.0);
         };
         if let Some(at) = self.snap {
             line(at, theme::WARNING, 1.0);
@@ -122,19 +111,17 @@ impl Ghost {
     }
 }
 
-/// Nothing to set up: `drag` and `drop` call [`show`].
-pub fn install(_app: &App, _ui: &Ui) {}
-
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
     use std::time::Instant;
 
+    use cts_core::edit::Edge;
     use cts_core::id::ClipId;
 
     use super::*;
     use crate::timeline::drag::Session;
-    use crate::timeline::hit::{Edge, Hit};
+    use crate::timeline::hit::Hit;
     use crate::timeline::sample::sample_project;
 
     /// Writes pictures of the move, trim and drop states into `$CTS_GHOST_DIR`. Needs a display (a headless
@@ -163,7 +150,7 @@ mod tests {
             media.probe.duration = Some(Time::from_seconds(20).unwrap());
         }
         let project = Arc::new(project);
-        timeline.set_project(project.clone());
+        timeline.set_project(&project);
         let context = gtk::glib::MainContext::default();
         let until = Instant::now() + std::time::Duration::from_secs(1);
         while Instant::now() < until {

@@ -36,10 +36,7 @@ impl ActiveItem {
 
     /// The media file this item reads. `None` for text.
     pub fn media(&self) -> Option<MediaId> {
-        match self.content {
-            ClipContent::Visual { media, .. } | ClipContent::Audio { media, .. } => Some(media),
-            ClipContent::Text { .. } => None,
-        }
+        self.content.media()
     }
 
     /// True for an audio clip that is muted. It is still listed, so the engine can keep its decoder ready.
@@ -56,7 +53,7 @@ impl Sequence {
             .clips
             .values()
             .filter_map(|clip| {
-                let mut tracks = self.video_tracks.iter().chain(&self.audio_tracks);
+                let mut tracks = self.tracks();
                 let layer = tracks.position(|track| track.id == clip.track && track.enabled)?;
                 Some((layer, ActiveItem::new(clip, t)?))
             })
@@ -70,8 +67,7 @@ impl Sequence {
     pub fn next_boundary_after(&self, t: Time) -> Option<Time> {
         self.clips
             .values()
-            .flat_map(|clip| [Some(clip.start), clip.start.checked_add(clip.duration).ok()])
-            .flatten()
+            .flat_map(|clip| [clip.start, clip.end()])
             .filter(|edge| *edge > t)
             .min()
     }

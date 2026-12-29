@@ -12,9 +12,10 @@ pub(crate) mod move_clip;
 mod place;
 mod settings;
 mod split;
+mod tools;
 mod trim;
 
-pub use place::clear_range;
+pub use tools::clear_range;
 pub use trim::Edge;
 
 use crate::id::{ClipId, IdGen, MediaId, TrackId};
@@ -69,7 +70,7 @@ impl Command {
     /// On an error `project` may be partly changed.
     pub fn apply(&self, project: &mut Project, ids: &mut dyn IdGen) -> Result<Outcome, EditError> {
         let outcome = self.run(project, ids)?;
-        place::absorb_rounding(project);
+        tools::absorb_rounding(project);
         Ok(outcome)
     }
 

@@ -7,18 +7,18 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+#[path = "../../cts-media/tests/support/gen_fixtures.rs"]
+mod gen_fixtures;
+
 use cts_core::id::{ClipId, MediaId, SequenceId, TrackId};
-use cts_core::model::{
-    Clip, ClipContent, Fades, Mix, Project, Sequence, SequenceSettings, Speed, Timing, Track,
-};
+use cts_core::model::{Clip, ClipContent, Fades, Mix, Project, Sequence, Speed, Timing, Track};
+use cts_core::test_support;
 use cts_core::time::{FrameRate, Rational, Time, TimeRange};
 use cts_engine::audio::mix::{AudioSources, AudioWarning, frames_in, mix_range};
 use cts_engine::audio::output::{AudioOutput, Connection, NullOutput, OutputStream};
@@ -63,15 +63,7 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 // Fixtures
 // ---------------------------------------------------------------------------------------------------------
 
-fn tools_available() -> bool {
-    static AVAILABLE: OnceLock<bool> = OnceLock::new();
-    *AVAILABLE.get_or_init(|| {
-        Command::new("ffmpeg")
-            .arg("-version")
-            .output()
-            .is_ok_and(|out| out.status.success())
-    })
-}
+use gen_fixtures::tools_available;
 
 macro_rules! require_tools {
     () => {
@@ -82,26 +74,9 @@ macro_rules! require_tools {
     };
 }
 
-/// The file `name`, generated with `ffmpeg <args> <output>` on first use. `args` is split at spaces.
+/// The cached file `name`, generated with `ffmpeg <args> <file>`. `args` is split at spaces.
 fn fixture(name: &str, args: &str) -> PathBuf {
-    static LOCK: Mutex<()> = Mutex::new(());
-    let _guard = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cts-engine-audio-fixtures-v1");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(name);
-    if !path.exists() {
-        let partial = dir.join(format!("partial-{name}"));
-        let mut all: Vec<OsString> = ["-hide_banner", "-loglevel", "error", "-y"]
-            .map(OsString::from)
-            .to_vec();
-        all.extend(args.split_whitespace().map(OsString::from));
-        all.push(partial.clone().into_os_string());
-        let output = Command::new("ffmpeg").args(&all).output().unwrap();
-        let errors = String::from_utf8_lossy(&output.stderr);
-        assert!(output.status.success(), "ffmpeg {all:?} failed:\n{errors}");
-        std::fs::rename(&partial, &path).unwrap();
-    }
-    path
+    gen_fixtures::fixture(name, &gen_fixtures::words(args))
 }
 
 /// 20 s of a rising tone, so every moment sounds different. The right channel is half as loud.
@@ -151,23 +126,14 @@ fn range(from: Time, to: Time) -> TimeRange {
 
 fn clip(id: u64, track: TrackId, start: Time, duration: Time, source_in: Time) -> Clip {
     Clip {
-        id: ClipId::from_u64(id),
-        track,
-        start,
-        duration,
-        link: None,
-        content: ClipContent::Audio {
-            media: MEDIA,
-            stream: 0,
-            mix: Mix::default(),
-        },
-        timing: Timing::Play {
-            source_in,
-            speed: Speed::default(),
-            repeat: None,
-        },
-        fades: Fades::default(),
-        effects: Vec::new(),
+        timing: test_support::play(source_in),
+        ..test_support::clip(
+            ClipId::from_u64(id),
+            track,
+            start,
+            duration,
+            test_support::audio(MEDIA),
+        )
     }
 }
 
@@ -186,13 +152,7 @@ fn project(clips: Vec<Clip>) -> Project {
         Sequence {
             id,
             name: "Main".into(),
-            settings: SequenceSettings {
-                width: 320,
-                height: 180,
-                frame_rate: FrameRate::from_integer(30).unwrap(),
-                sample_rate: 48_000,
-                background: Default::default(),
-            },
+            settings: test_support::settings(320, 180),
             video_tracks: Vec::new(),
             audio_tracks: vec![Track::new(A1), Track::new(A2)],
             clips: clips.into_iter().map(|clip| (clip.id, clip)).collect(),

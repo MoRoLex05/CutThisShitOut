@@ -190,7 +190,7 @@ pub(crate) fn render(
     reach: Reach,
 ) -> Frame {
     let size = even_size(size);
-    let Some(sequence) = timeline.project.sequences.values().next() else {
+    let Some(sequence) = timeline.project.sequence() else {
         return decoders.canvas.solid(Color::default(), size);
     };
     let background = sequence.settings.background;

@@ -9,9 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::id::{ClipId, LinkId, MediaId, SequenceId, TrackId, TransitionId};
-use crate::model::{
-    Clip, ClipContent, MediaKind, MediaSource, Project, Sequence, Timing, is_positive_rational,
-};
+use crate::model::{Clip, MediaKind, MediaSource, Project, Sequence, Timing, is_positive_rational};
 use crate::time::Time;
 
 /// How far a clip may read past the end of its source. Rounding time × speed can leave one tick too many.
@@ -234,7 +232,7 @@ fn check_settings(sequence: &Sequence, errors: &mut Vec<E>) {
         });
     }
     let mut seen = BTreeSet::new();
-    for track in sequence.video_tracks.iter().chain(&sequence.audio_tracks) {
+    for track in sequence.tracks() {
         if !seen.insert(track.id) {
             errors.push(E::DuplicateTrack {
                 sequence: sequence.id,
@@ -270,9 +268,10 @@ fn check_placement(sequence: &Sequence, clip: &Clip, errors: &mut Vec<E>) {
 
     let on_video = sequence.video_tracks.iter().any(|t| t.id == track);
     let on_audio = sequence.audio_tracks.iter().any(|t| t.id == track);
-    let fits = match clip.content {
-        ClipContent::Visual { .. } | ClipContent::Text { .. } => on_video,
-        ClipContent::Audio { .. } => on_audio,
+    let fits = if clip.content.is_audio() {
+        on_audio
+    } else {
+        on_video
     };
     if !on_video && !on_audio {
         errors.push(E::UnknownTrack { clip: id, track });
@@ -284,20 +283,17 @@ fn check_placement(sequence: &Sequence, clip: &Clip, errors: &mut Vec<E>) {
 /// Rule 4, and the values of `Timing` that would make source mapping meaningless.
 fn check_source(media: &BTreeMap<MediaId, MediaSource>, clip: &Clip, errors: &mut Vec<E>) {
     let (id, track) = (clip.id, clip.track);
-    let source = match clip.content {
-        ClipContent::Visual { media: m, .. } | ClipContent::Audio { media: m, .. } => {
-            let source = media.get(&m);
-            if source.is_none() {
-                errors.push(E::UnknownMedia {
-                    clip: id,
-                    track,
-                    media: m,
-                });
-            }
-            source
+    let source = clip.content.media().and_then(|m| {
+        let source = media.get(&m);
+        if source.is_none() {
+            errors.push(E::UnknownMedia {
+                clip: id,
+                track,
+                media: m,
+            });
         }
-        ClipContent::Text { .. } => None,
-    };
+        source
+    });
 
     let first = match &clip.timing {
         Timing::Play { source_in, .. } => *source_in,
@@ -383,7 +379,7 @@ fn check_overlaps(sequence: &Sequence, errors: &mut Vec<E>) {
     // The clip that reaches furthest so far on the current track, and where it ends.
     let mut furthest: Option<(&Clip, Time)> = None;
     for clip in clips {
-        let end = clip.start.checked_add(clip.duration).unwrap_or(Time::MAX);
+        let end = clip.end();
         match furthest {
             Some((other, other_end)) if other.track == clip.track => {
                 if clip.start < other_end {
