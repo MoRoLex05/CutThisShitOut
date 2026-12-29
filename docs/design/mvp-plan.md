@@ -382,12 +382,12 @@ frame -- <clip> 12.5 out.png` and open the picture.
   bug can stall a job but can't damage media or the project, and it is thread plumbing, not media work.
   **Depends on:** M1, C4, C6 (same wave).
 - **Files:** `crates/cts-engine/Cargo.toml` (adds `async-channel` 2.5), `crates/cts-engine/src/jobs/{mod.rs,
-  light.rs, io.rs, heavy.rs}`, `crates/cts-engine/src/probe_conv.rs`, `crates/cts-engine/examples/demo_project.rs`.
+  light.rs, io.rs, heavy.rs}`, `crates/cts-engine/examples/demo_project.rs`.
 - **Contract:** the three lanes of ADR 0003, each with its own thread. The **light** lane does probe, frame index,
   fingerprint and the `ffmpeg -version` tool check. The **I/O** lane does copies into `media/`. The **heavy**
   lane does export, and proxies later. The API is `submit(Job) -> JobId` and `cancel(JobId)`; cancel uses an
   `AtomicBool` checked at least every 100 ms. Events are `JobEvent { id, kind: Progress(f32) | Done(JobResult) |
-  Failed(String) }` on an `async-channel`. `probe_conv::to_probe(&MediaInfo) -> cts_core::Probe` is the only
+  Failed(String) }` on an `async-channel`. `cts_media::MediaInfo::to_probe() -> cts_core::model::Probe` (built in M1) is the only
   place the two types meet. The example `demo_project <empty folder> <clip>` probes the clip, creates a project
   folder (C6), copies the clip into `media/`, and **builds the sequence directly from the C3 types**: the clip as
   three video pieces plus linked audio, with a gap between the second and third. It runs `validate()` and saves.
@@ -719,7 +719,7 @@ All seven tasks meet only in `AppAction`/`dispatch` (A4) and touch separate file
   "Recommendations" → "A7a / A7b", the A7b lines (texture building, sRGB transfer tag, cached `ColorState`s,
   presentation rule, the catch-up rule), and [`spikes/av-sync/RESULTS.md`](../../spikes/av-sync/RESULTS.md),
   "Recommendations" → "E3, preview widget" (predicted presentation time).
-- **Done when:** Space plays your phone clip with audio in sync (±1 frame by eye on the flash+beep fixture);
+- **Done when:** A/V sync is checked on the generated flash+beep test clip (flash and beep line up within one frame). Your own clip (a silent time-lapse) is only checked for smooth playback;
   scrubbing follows the mouse without lag building up; each arrow press moves exactly one sequence frame; the
   trim preview shows the exact edge frame.
 

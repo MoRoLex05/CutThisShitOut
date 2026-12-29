@@ -27,7 +27,7 @@ Score each dimension 0–2 and add them up:
 |-------|------|--------|------------------------------------------------------------|
 | 0–2   | 1    | Haiku  | `file-ops`, `git-scribe`, `doc-writer`                     |
 | 3–5   | 2    | Sonnet | `implementer`, `test-engineer`, `ui-builder`, `reviewer`   |
-| 6–8   | 3    | Opus   | `architect`, `media-engineer`, `deep-debugger`             |
+| 6–8   | 3    | Opus   | `architect`, `media-engineer`, `deep-debugger`, `grumpy-senior` |
 
 Overrides, whatever the score:
 - Any decision that is hard to reverse (tech stack, file format, core data model) → `architect`.
@@ -46,6 +46,8 @@ Split into tiers instead of sending everything to Opus:
 2. Sonnet (`implementer` / `ui-builder` / `test-engineer`) builds each piece against that design.
 3. Haiku (`file-ops` / `git-scribe` / `doc-writer`) does the mechanical leftovers: moving files, docs, notes.
 4. `reviewer` checks the combined diff before the checkpoint.
+5. `grumpy-senior` judges code quality after a feature. Route each finding by its score, then ask again until the verdict
+   is HAPPY. After three rounds, stop and show the owner what is left.
 
 Launch independent subtasks in parallel (one message, several Agent calls). Each prompt must stand alone:
 goal, relevant files, constraints, what "done" means, and what to report back.

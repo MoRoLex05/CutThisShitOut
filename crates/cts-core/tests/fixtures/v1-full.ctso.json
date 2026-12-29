@@ -1,0 +1,422 @@
+{
+  "format": "cutthisshitout-project",
+  "version": 1,
+  "saved_by": "cutthisshitout 0.1.0",
+  "name": "everything",
+  "media": [
+    {
+      "id": "0000000000000002",
+      "name": "cat.gif",
+      "path": "media/cat.gif",
+      "fingerprint": {
+        "size": 1002,
+        "quick_hash": "0202020202020202020202020202020202020202020202020202020202020202"
+      },
+      "kind": "animated_image",
+      "probe": {
+        "duration": "1.5",
+        "video": {
+          "width": 321,
+          "height": 241,
+          "time_base": "1/100",
+          "nominal_rate": "10",
+          "pixel_format": "yuv420p",
+          "bit_depth": 8
+        }
+      }
+    },
+    {
+      "id": "0000000000000001",
+      "name": "phone.mp4",
+      "path": "media/phone.mp4",
+      "imported_from": "/home/<user>/Videos/phone.mp4",
+      "fingerprint": {
+        "size": 1001,
+        "quick_hash": "0101010101010101010101010101010101010101010101010101010101010101"
+      },
+      "kind": "video",
+      "probe": {
+        "duration": "14.957",
+        "video": {
+          "width": 1920,
+          "height": 1080,
+          "rotation": 90,
+          "time_base": "1/90000",
+          "nominal_rate": "30",
+          "variable_rate": true,
+          "pixel_format": "yuv420p",
+          "bit_depth": 8
+        },
+        "audio": [
+          {
+            "sample_rate": 48000,
+            "channels": 2
+          },
+          {
+            "sample_rate": 44100,
+            "channels": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "0000000000000003",
+      "name": "photo.png",
+      "path": "media/photo.png",
+      "fingerprint": {
+        "size": 1003,
+        "quick_hash": "0303030303030303030303030303030303030303030303030303030303030303"
+      },
+      "kind": "image",
+      "probe": {
+        "video": {
+          "width": 4001,
+          "height": 2999,
+          "time_base": "1/25",
+          "nominal_rate": "25",
+          "pixel_format": "yuv420p",
+          "bit_depth": 8
+        }
+      }
+    },
+    {
+      "id": "0000000000000005",
+      "name": "song.mp3",
+      "path": "media/song.mp3",
+      "fingerprint": {
+        "size": 1005,
+        "quick_hash": "0505050505050505050505050505050505050505050505050505050505050505"
+      },
+      "kind": "audio",
+      "probe": {
+        "duration": "30",
+        "audio": [
+          {
+            "sample_rate": 48000,
+            "channels": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "0000000000000004",
+      "name": "timelapse",
+      "path": "media/timelapse",
+      "fingerprint": {
+        "size": 1004,
+        "quick_hash": "0404040404040404040404040404040404040404040404040404040404040404"
+      },
+      "kind": {
+        "image_sequence": {
+          "frame_rate": "24",
+          "count": 48
+        }
+      },
+      "probe": {
+        "duration": "2",
+        "video": {
+          "width": 1920,
+          "height": 1080,
+          "time_base": "1/24",
+          "nominal_rate": "24",
+          "pixel_format": "yuv420p",
+          "bit_depth": 8
+        }
+      }
+    }
+  ],
+  "sequences": [
+    {
+      "id": "000000000000005e",
+      "name": "Main",
+      "settings": {
+        "width": 1080,
+        "height": 1920,
+        "frame_rate": "30",
+        "sample_rate": 48000,
+        "background": {
+          "r": 16,
+          "g": 32,
+          "b": 48
+        }
+      },
+      "video_tracks": [
+        {
+          "id": "00000000000000a1"
+        },
+        {
+          "id": "00000000000000a2",
+          "name": "Stickers",
+          "locked": true
+        }
+      ],
+      "audio_tracks": [
+        {
+          "id": "00000000000000b1"
+        },
+        {
+          "id": "00000000000000b2",
+          "name": "Music",
+          "enabled": false
+        }
+      ],
+      "clips": [
+        {
+          "id": "0000000000000001",
+          "track": "00000000000000a1",
+          "start": "0",
+          "duration": "2",
+          "link": "00000000000000d1",
+          "content": {
+            "type": "visual",
+            "media": "0000000000000001",
+            "look": {
+              "transform": {
+                "x": 0.25,
+                "y": -0.5,
+                "scale": 1.5,
+                "rotation": 45.0
+              },
+              "crop": {
+                "left": 0.125,
+                "bottom": 0.25
+              },
+              "flip_h": true,
+              "opacity": 0.75
+            }
+          },
+          "timing": {
+            "type": "play",
+            "source_in": "1.5",
+            "speed": {
+              "rate": "2"
+            }
+          },
+          "fades": {
+            "fade_in": "0.5"
+          }
+        },
+        {
+          "id": "0000000000000002",
+          "track": "00000000000000a1",
+          "start": "2",
+          "duration": "2",
+          "link": "00000000000000d2",
+          "content": {
+            "type": "visual",
+            "media": "0000000000000001"
+          },
+          "timing": {
+            "type": "play",
+            "source_in": "6"
+          }
+        },
+        {
+          "id": "0000000000000003",
+          "track": "00000000000000a1",
+          "start": "4",
+          "duration": "1",
+          "content": {
+            "type": "visual",
+            "media": "0000000000000001"
+          },
+          "timing": {
+            "type": "freeze",
+            "at": "8"
+          }
+        },
+        {
+          "id": "0000000000000004",
+          "track": "00000000000000a1",
+          "start": "5",
+          "duration": "2",
+          "content": {
+            "type": "visual",
+            "media": "0000000000000001"
+          },
+          "timing": {
+            "type": "play",
+            "source_in": "9",
+            "speed": {
+              "rate": "1/2",
+              "reverse": true
+            }
+          }
+        },
+        {
+          "id": "0000000000000005",
+          "track": "00000000000000a1",
+          "start": "7",
+          "duration": "3",
+          "content": {
+            "type": "visual",
+            "media": "0000000000000002"
+          },
+          "timing": {
+            "type": "play",
+            "source_in": "0",
+            "repeat": {
+              "length": "1.5",
+              "mode": "loop",
+              "offset": "0.5"
+            }
+          }
+        },
+        {
+          "id": "0000000000000006",
+          "track": "00000000000000a1",
+          "start": "10",
+          "duration": "3",
+          "content": {
+            "type": "visual",
+            "media": "0000000000000003"
+          },
+          "timing": {
+            "type": "play",
+            "source_in": "0"
+          },
+          "fades": {
+            "fade_out": "1"
+          }
+        },
+        {
+          "id": "0000000000000007",
+          "track": "00000000000000a1",
+          "start": "13",
+          "duration": "2",
+          "content": {
+            "type": "visual",
+            "media": "0000000000000004"
+          },
+          "timing": {
+            "type": "play",
+            "source_in": "0"
+          }
+        },
+        {
+          "id": "0000000000000008",
+          "track": "00000000000000a2",
+          "start": "0",
+          "duration": "3",
+          "content": {
+            "type": "text",
+            "text": {
+              "content": "when the cat\n\"sees\" the cucumber ä"
+            },
+            "look": {
+              "animation": {
+                "type": "zoom_in"
+              }
+            }
+          },
+          "timing": {
+            "type": "play",
+            "source_in": "0"
+          }
+        },
+        {
+          "id": "0000000000000009",
+          "track": "00000000000000a2",
+          "start": "3",
+          "duration": "4",
+          "content": {
+            "type": "visual",
+            "media": "0000000000000002",
+            "look": {
+              "flip_v": true,
+              "animation": {
+                "type": "shake"
+              }
+            }
+          },
+          "timing": {
+            "type": "play",
+            "source_in": "0",
+            "repeat": {
+              "length": "1",
+              "mode": "boomerang"
+            }
+          }
+        },
+        {
+          "id": "000000000000000b",
+          "track": "00000000000000b1",
+          "start": "0",
+          "duration": "2",
+          "link": "00000000000000d1",
+          "content": {
+            "type": "audio",
+            "media": "0000000000000001"
+          },
+          "timing": {
+            "type": "play",
+            "source_in": "1.5",
+            "speed": {
+              "rate": "2"
+            }
+          }
+        },
+        {
+          "id": "000000000000000c",
+          "track": "00000000000000b1",
+          "start": "2",
+          "duration": "2",
+          "link": "00000000000000d2",
+          "content": {
+            "type": "audio",
+            "media": "0000000000000001",
+            "stream": 1
+          },
+          "timing": {
+            "type": "play",
+            "source_in": "6"
+          }
+        },
+        {
+          "id": "000000000000000d",
+          "track": "00000000000000b2",
+          "start": "0",
+          "duration": "15",
+          "content": {
+            "type": "audio",
+            "media": "0000000000000005",
+            "mix": {
+              "volume": 0.25,
+              "muted": true
+            }
+          },
+          "timing": {
+            "type": "play",
+            "source_in": "10"
+          },
+          "fades": {
+            "fade_in": "2",
+            "fade_out": "3"
+          }
+        }
+      ],
+      "transitions": [
+        {
+          "id": "0000000000000071",
+          "track": "00000000000000a1",
+          "left": "0000000000000001",
+          "right": "0000000000000002",
+          "kind": {
+            "type": "cross_fade"
+          },
+          "duration": "0.5"
+        },
+        {
+          "id": "0000000000000072",
+          "track": "00000000000000a1",
+          "left": "0000000000000002",
+          "right": "0000000000000003",
+          "kind": {
+            "type": "dip_to_black"
+          },
+          "duration": "1"
+        }
+      ]
+    }
+  ]
+}

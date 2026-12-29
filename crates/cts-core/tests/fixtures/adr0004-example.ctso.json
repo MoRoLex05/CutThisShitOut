@@ -1,0 +1,68 @@
+{
+  "format": "cutthisshitout-project",
+  "version": 1,
+  "saved_by": "cutthisshitout 0.1.0",
+  "name": "cat meme",
+  "media": [
+    {
+      "id": "8c1f2a9e04b7d3a1",
+      "name": "PXL_20261130_101500.mp4",
+      "path": "media/PXL_20261130_101500.mp4",
+      "imported_from": "/home/<user>/Downloads/PXL_20261130_101500.mp4",
+      "fingerprint": { "size": 48213377, "quick_hash": "5e0c41d2a7b39f186e2d04c7a95b13f8e06d2c4a7f91b35e8d0c6a2f4b97e13d" },
+      "kind": "video",
+      "probe": {
+        "duration": "14.957",
+        "video": { "width": 1080, "height": 1920, "rotation": 0, "time_base": "1/90000", "nominal_rate": "30", "variable_rate": true },
+        "audio": [ { "sample_rate": 48000, "channels": 2 } ]
+      }
+    }
+  ],
+  "sequences": [
+    {
+      "id": "02b7c9d1e4f60a33",
+      "name": "Main",
+      "settings": { "width": 1080, "height": 1920, "frame_rate": "30", "sample_rate": 48000 },
+      "video_tracks": [ { "id": "a1d0c3b2e5f40617" } ],
+      "audio_tracks": [ { "id": "b2e1d4c3f6051728" } ],
+      "clips": [
+        {
+          "id": "c3f2e5d4071a2839",
+          "track": "a1d0c3b2e5f40617",
+          "start": "0",
+          "duration": "3",
+          "link": "d4a3f6e5182b3940",
+          "content": { "type": "visual", "media": "8c1f2a9e04b7d3a1" },
+          "timing": { "type": "play", "source_in": "2.5" }
+        },
+        {
+          "id": "f6c5b8a73a4d5b62",
+          "track": "a1d0c3b2e5f40617",
+          "start": "5",
+          "duration": "4",
+          "link": "07d6c9b84b5e6c73",
+          "content": { "type": "visual", "media": "8c1f2a9e04b7d3a1" },
+          "timing": { "type": "play", "source_in": "8" }
+        },
+        {
+          "id": "e5b4a7f6293c4a51",
+          "track": "b2e1d4c3f6051728",
+          "start": "0",
+          "duration": "3",
+          "link": "d4a3f6e5182b3940",
+          "content": { "type": "audio", "media": "8c1f2a9e04b7d3a1" },
+          "timing": { "type": "play", "source_in": "2.5" }
+        },
+        {
+          "id": "18e7dac95c6f7d84",
+          "track": "b2e1d4c3f6051728",
+          "start": "5",
+          "duration": "4",
+          "link": "07d6c9b84b5e6c73",
+          "content": { "type": "audio", "media": "8c1f2a9e04b7d3a1" },
+          "timing": { "type": "play", "source_in": "8" }
+        }
+      ]
+    }
+  ]
+}

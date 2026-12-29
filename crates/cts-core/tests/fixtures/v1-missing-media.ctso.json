@@ -1,0 +1,123 @@
+{
+  "format": "cutthisshitout-project",
+  "version": 1,
+  "saved_by": "cutthisshitout 0.1.0",
+  "name": "missing media",
+  "media": [
+    {
+      "id": "0000000000000001",
+      "name": "deleted.mp4",
+      "path": "media/deleted.mp4",
+      "imported_from": "/nonexistent/deleted.mp4",
+      "fingerprint": {
+        "size": 1001,
+        "quick_hash": "0101010101010101010101010101010101010101010101010101010101010101"
+      },
+      "kind": "video",
+      "probe": {
+        "duration": "10",
+        "video": {
+          "width": 640,
+          "height": 360,
+          "time_base": "1/90000",
+          "nominal_rate": "30",
+          "pixel_format": "yuv420p",
+          "bit_depth": 8
+        },
+        "audio": [
+          {
+            "sample_rate": 48000,
+            "channels": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "0000000000000002",
+      "name": "gone too.mp3",
+      "path": "media/gone too.mp3",
+      "fingerprint": {
+        "size": 1002,
+        "quick_hash": "0202020202020202020202020202020202020202020202020202020202020202"
+      },
+      "kind": "audio",
+      "probe": {
+        "duration": "8",
+        "audio": [
+          {
+            "sample_rate": 48000,
+            "channels": 2
+          }
+        ]
+      }
+    }
+  ],
+  "sequences": [
+    {
+      "id": "000000000000005e",
+      "name": "Main",
+      "settings": {
+        "width": 640,
+        "height": 360,
+        "frame_rate": "30",
+        "sample_rate": 48000
+      },
+      "video_tracks": [
+        {
+          "id": "00000000000000a1"
+        }
+      ],
+      "audio_tracks": [
+        {
+          "id": "00000000000000b1"
+        }
+      ],
+      "clips": [
+        {
+          "id": "0000000000000001",
+          "track": "00000000000000a1",
+          "start": "0",
+          "duration": "4",
+          "link": "00000000000000d1",
+          "content": {
+            "type": "visual",
+            "media": "0000000000000001"
+          },
+          "timing": {
+            "type": "play",
+            "source_in": "2"
+          }
+        },
+        {
+          "id": "0000000000000002",
+          "track": "00000000000000b1",
+          "start": "0",
+          "duration": "4",
+          "link": "00000000000000d1",
+          "content": {
+            "type": "audio",
+            "media": "0000000000000001"
+          },
+          "timing": {
+            "type": "play",
+            "source_in": "2"
+          }
+        },
+        {
+          "id": "0000000000000003",
+          "track": "00000000000000b1",
+          "start": "4",
+          "duration": "8",
+          "content": {
+            "type": "audio",
+            "media": "0000000000000002"
+          },
+          "timing": {
+            "type": "play",
+            "source_in": "0"
+          }
+        }
+      ]
+    }
+  ]
+}

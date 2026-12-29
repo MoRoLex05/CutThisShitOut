@@ -7,3 +7,9 @@ version.workspace = true
 [dependencies]
 cts-core = { path = "../cts-core" }
 cts-media = { path = "../cts-media" }
+async-channel = "2.5"
+thiserror = "2"
+# Audio output (ADR 0003): PipeWire first, ALSA as the fallback.
+cpal = { version = "0.18", features = ["pipewire"] }
+# Lock-free ring buffer between the audio thread and the audio callback.
+rtrb = "0.4"

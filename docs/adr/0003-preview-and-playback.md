@@ -1,6 +1,6 @@
 # ADR 0003: Preview and playback
 
-**Status:** Proposed · **Date:** 2026-12-01 · **Deciders:** owner (merges), architect agent (proposes)
+**Status:** Accepted · **Date:** 2026-12-01 · **Deciders:** owner (merges), architect agent (proposes)
 **Related:** [0001 UI toolkit](0001-ui-toolkit.md), [0002 media backend](0002-media-backend.md)
 
 ## In one paragraph

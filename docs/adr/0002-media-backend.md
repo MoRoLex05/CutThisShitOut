@@ -1,6 +1,6 @@
 # ADR 0002: Media backend
 
-**Status:** Proposed · **Date:** 2026-12-01 · **Deciders:** owner (merges), architect agent (proposes)
+**Status:** Accepted · **Date:** 2026-12-01 · **Deciders:** owner (merges), architect agent (proposes)
 **Related:** [0001 UI toolkit](0001-ui-toolkit.md), [0003 preview and playback](0003-preview-and-playback.md)
 
 ## In one paragraph
@@ -230,6 +230,10 @@ Cons:
   cause. Seeking = seek to the nearest keyframe at or before that frame, then decode forward and drop frames
   until its PTS is reached. Spike S2 confirmed this: 20 random seeks per file landed on exactly the right frame,
   with hardware and software decoding.
+- **Rounded timestamps** (amended 2026-12-29): a stored PTS is only accurate to one unit of its stream's time
+  base (Matroska rounds to milliseconds: half a unit for the PTS, half for the start or cut it counts from), so
+  "PTS ≤ that time" means **PTS ≤ that time + one time base unit, at most 1 ms**. The limit is for time bases of one unit per frame (AVI), which are coarse but exact. The rule lives in
+  one place, `FrameIndex::frame_at`, which preview and export both use.
 - **Duplicate timestamps** (two frames with the same PTS) really occur. Tie-break: among frames with the same
   PTS, **the last one in decode order** is "the frame at that time".
 - **One conversion function only.** Every `pts × time_base → ticks` conversion goes through a single shared

@@ -1,8 +1,5 @@
 //! The one place that asks the system for folders. Everything else receives `PathBuf`s.
 
-// Public API is used by later tasks (A5, A6, A9); until then not everything has a caller.
-#![allow(dead_code)]
-
 use std::path::PathBuf;
 
 use gtk::glib::{self, UserDirectory};
@@ -39,11 +36,6 @@ pub fn state_dir() -> PathBuf {
 /// The XDG Pictures folder, falling back to `~/Pictures`.
 pub fn pictures_dir() -> PathBuf {
     user_dir(UserDirectory::Pictures, "Pictures")
-}
-
-/// The XDG Music folder, falling back to `~/Music`.
-pub fn music_dir() -> PathBuf {
-    user_dir(UserDirectory::Music, "Music")
 }
 
 /// The XDG Downloads folder, falling back to `~/Downloads`.

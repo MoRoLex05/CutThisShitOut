@@ -1,7 +1,7 @@
 //! The toolbar above the timeline: the few actions used constantly.
 //!
 //! Each button triggers a `win.*` action, and each action has a keyboard shortcut that the tooltip shows
-//! (set in `window.rs`). Actions the editor does not implement yet are registered but disabled.
+//! (set in `actions::shortcuts`, and for Export in `panels::right::export`).
 
 use gtk::prelude::*;
 
@@ -32,7 +32,7 @@ pub const EDIT_ENTRIES: [Entry; 5] = [
     },
     Entry {
         action: "detach-audio",
-        icon: "audio-volume-muted-symbolic",
+        icon: "detach-audio-symbolic",
         label: "Detach audio",
         accel: "<Control><Shift>d",
         tooltip: "Detach audio from the clip",

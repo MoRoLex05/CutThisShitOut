@@ -1,6 +1,6 @@
 # ADR 0006: Undo history and autosave
 
-**Status:** Proposed · **Date:** 2026-12-01 · **Related:** [0004 project folder and file format](0004-project-folder-and-file-format.md),
+**Status:** Accepted · **Date:** 2026-12-01 · **Related:** [0004 project folder and file format](0004-project-folder-and-file-format.md),
 [0005 timeline data model](0005-timeline-data-model.md)
 
 ## In one paragraph

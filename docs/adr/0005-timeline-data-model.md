@@ -1,6 +1,6 @@
 # ADR 0005: Timeline data model
 
-**Status:** Proposed · **Date:** 2026-12-01 · **Related:** [0004 project folder and file format](0004-project-folder-and-file-format.md),
+**Status:** Accepted · **Date:** 2026-12-01 · **Related:** [0004 project folder and file format](0004-project-folder-and-file-format.md),
 [0006 undo and autosave](0006-undo-and-autosave.md)
 
 ## In one paragraph
@@ -163,7 +163,11 @@ to decide which frame is shown, so tiny rounding there does no harm.
   "14.2 s" always means the same moment.
 - **Which source frame is shown at source time `s`**: the frame with the largest timestamp that is `≤ s`, also
   called "sample and hold". This rule works identically for constant and variable frame rate files, so we don't
-  convert VFR files to constant frame rate on import.
+  convert VFR files to constant frame rate on import. "≤ s" allows for rounded timestamps, see ADR 0002 "Rounded
+  timestamps" (amended 2026-12-29).
+- **Source time 0 is the start of the file** (amended 2026-12-29): the earliest start of its picture and audio
+  streams, but never before timestamp 0. It is one value per file, so sound and picture keep their offset; MPEG-TS
+  files that start hours in still begin at source time 0.
 - The "largest timestamp `≤ s`" lookup uses the **per-file frame index** from ADR 0002 (the timestamp of every
   frame, cached in `cache/index/`). The same index lets a source viewer step frame by frame and set an in-point
   on an exact source frame. In that case `source_in` is that frame's timestamp.

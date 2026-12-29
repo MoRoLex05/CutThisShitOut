@@ -157,7 +157,7 @@ fn write_sync_rename(
 }
 
 /// Makes a rename inside `dir` durable by syncing the folder itself.
-fn sync_folder(dir: &Path) -> io::Result<()> {
+pub(crate) fn sync_folder(dir: &Path) -> io::Result<()> {
     match File::open(dir)?.sync_all() {
         Ok(()) => Ok(()),
         // EINVAL / ENOTSUP / ENOSYS: this filesystem cannot sync folders. Nothing more can be done.

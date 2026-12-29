@@ -1,6 +1,6 @@
 # ADR 0004: Project folder and file format
 
-**Status:** Proposed · **Date:** 2026-12-01 · **Related:** [0005 timeline data model](0005-timeline-data-model.md),
+**Status:** Accepted · **Date:** 2026-12-01 · **Related:** [0005 timeline data model](0005-timeline-data-model.md),
 [0006 undo and autosave](0006-undo-and-autosave.md)
 
 ## In one paragraph
@@ -228,11 +228,11 @@ A shortened example (one phone video, its linked audio, cut in two with a gap in
       "name": "PXL_20261130_101500.mp4",
       "path": "media/PXL_20261130_101500.mp4",
       "imported_from": "/home/<user>/Downloads/PXL_20261130_101500.mp4",
-      "fingerprint": { "size": 48213377, "quick_hash": "5e0c41d2a7…" },
+      "fingerprint": { "size": 48213377, "quick_hash": "5e0c41d2a7b39f186e2d04c7a95b13f8e06d2c4a7f91b35e8d0c6a2f4b97e13d" },
       "kind": "video",
       "probe": {
         "duration": "14.957",
-        "video": { "width": 1080, "height": 1920, "rotation": 0, "nominal_rate": "30", "variable_rate": true },
+        "video": { "width": 1080, "height": 1920, "rotation": 0, "time_base": "1/90000", "nominal_rate": "30", "variable_rate": true },
         "audio": [ { "sample_rate": 48000, "channels": 2 } ]
       }
     }
@@ -261,6 +261,10 @@ A shortened example (one phone video, its linked audio, cut in two with a gap in
 ```
 
 (The second clip and the audio clips are left out of the example. The full set of fields is in ADR 0005.)
+
+*Updated 2026-12-15 (task C3):* the example now has the probe's required `time_base` and a full 64-digit
+`quick_hash` (it was shortened to `"5e0c41d2a7…"`), so it loads as written. A completed version with all four
+clips is the test fixture `crates/cts-core/tests/fixtures/adr0004-example.ctso.json`.
 
 ### 3. Schema version and migrations
 

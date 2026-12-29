@@ -3,5 +3,6 @@
   <gresource prefix="/org/cutthisshitout">
     <file>style.css</file>
     <file>icons/scalable/actions/snap-symbolic.svg</file>
+    <file>icons/scalable/actions/detach-audio-symbolic.svg</file>
   </gresource>
 </gresources>
