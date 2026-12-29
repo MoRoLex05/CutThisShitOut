@@ -11,7 +11,6 @@ use crate::app::{App, AppAction, Phase, UiUpdate};
 use crate::browser::Browser;
 use crate::panels::{icon_bar, media_panel, toolbar};
 use crate::timeline::Timeline;
-use crate::widgets::inline_bar::InlineBar;
 
 /// The window and the places where features put their widgets. Cloning gives the same widgets.
 #[derive(Clone)]
@@ -158,17 +157,6 @@ impl Ui {
         let page = if visible { "editor" } else { "start" };
         self.center.set_visible_child_name(page);
         self.bottom.set_visible(visible);
-    }
-
-    /// Developer flag `--ui-demo`.
-    pub fn add_demo_bar(&self) {
-        let bar = InlineBar::new("Copy the files into the project, or link them?")
-            .checkbox("Remember my choice")
-            .with_progress()
-            .button("Copy", || {})
-            .button("Link", || {});
-        bar.set_progress(0.4);
-        self.media_bars.append(bar.widget());
     }
 }
 

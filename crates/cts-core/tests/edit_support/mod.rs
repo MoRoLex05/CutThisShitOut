@@ -12,10 +12,10 @@ use cts_core::edit::{Command, EditError, Outcome};
 use cts_core::editor::Editor;
 use cts_core::id::{ClipId, LinkId, MediaId, SequenceId, SequentialIds, TrackId};
 use cts_core::model::{
-    AudioInfo, Clip, ClipContent, Color, Fades, Fingerprint, Look, MediaKind, MediaSource, Mix,
-    Probe, Project, QuickHash, RelPath, Sequence, SequenceSettings, Speed, Timing, Track,
-    VideoInfo,
+    AudioInfo, Clip, ClipContent, MediaKind, MediaSource, Probe, Project, Sequence,
+    SequenceSettings, Timing, Track, VideoInfo,
 };
+use cts_core::test_support;
 use cts_core::time::{FrameRate, Rational, Time};
 
 pub const V1: TrackId = TrackId::from_u64(0x1001);
@@ -72,17 +72,7 @@ pub fn source(
     video: Option<VideoInfo>,
     sound: bool,
 ) -> MediaSource {
-    let n = id.as_u64();
     MediaSource {
-        id,
-        name: format!("{n}"),
-        path: RelPath::new(format!("media/{n}")),
-        imported_from: None,
-        fingerprint: Fingerprint {
-            size: n,
-            quick_hash: QuickHash::from_bytes([1; 32]),
-        },
-        kind,
         probe: Probe {
             duration,
             video,
@@ -95,6 +85,7 @@ pub fn source(
                 Vec::new()
             },
         },
+        ..test_support::media(id, kind)
     }
 }
 
@@ -146,11 +137,8 @@ pub fn project(clips: Vec<Clip>) -> Project {
             id: SEQ,
             name: "Main".to_owned(),
             settings: SequenceSettings {
-                width: 640,
-                height: 480,
                 frame_rate: rate(),
-                sample_rate: 48000,
-                background: Color::default(),
+                ..test_support::settings(640, 480)
             },
             video_tracks: vec![Track::new(V1)],
             audio_tracks: vec![Track::new(A1)],
@@ -178,39 +166,19 @@ fn clip(
     content: ClipContent,
 ) -> Clip {
     Clip {
-        id: cid(id),
-        track,
-        start: f(start),
-        duration: f(len),
-        link: None,
-        content,
-        timing: Timing::Play {
-            source_in: f(source_in),
-            speed: Speed::default(),
-            repeat: None,
-        },
-        fades: Fades::default(),
-        effects: Vec::new(),
+        timing: test_support::play(f(source_in)),
+        ..test_support::clip(cid(id), track, f(start), f(len), content)
     }
 }
 
 /// A clip of [`VIDEO`] on V1: start, length and source in-point in frames.
 pub fn vclip(id: u64, start: i64, len: i64, source_in: i64) -> Clip {
-    let content = ClipContent::Visual {
-        media: VIDEO,
-        look: Look::default(),
-    };
-    clip(id, V1, start, len, source_in, content)
+    clip(id, V1, start, len, source_in, test_support::visual(VIDEO))
 }
 
 /// Like [`vclip`], on A1.
 pub fn aclip(id: u64, start: i64, len: i64, source_in: i64) -> Clip {
-    let content = ClipContent::Audio {
-        media: VIDEO,
-        stream: 0,
-        mix: Mix::default(),
-    };
-    clip(id, A1, start, len, source_in, content)
+    clip(id, A1, start, len, source_in, test_support::audio(VIDEO))
 }
 
 /// A linked video + audio pair with ids `id` (video) and `id + 1` (audio), link id `id + 100`.

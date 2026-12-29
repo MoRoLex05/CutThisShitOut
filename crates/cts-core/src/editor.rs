@@ -215,8 +215,7 @@ fn used_ids(project: &Project) -> HashSet<u64> {
     let mut used: HashSet<u64> = project.media.keys().map(|id| id.as_u64()).collect();
     for (id, sequence) in &project.sequences {
         used.insert(id.as_u64());
-        let tracks = sequence.video_tracks.iter().chain(&sequence.audio_tracks);
-        used.extend(tracks.map(|track| track.id.as_u64()));
+        used.extend(sequence.tracks().map(|track| track.id.as_u64()));
         used.extend(sequence.transitions.keys().map(|id| id.as_u64()));
         for (id, clip) in &sequence.clips {
             used.insert(id.as_u64());
@@ -228,6 +227,7 @@ fn used_ids(project: &Project) -> HashSet<u64> {
 
 #[cfg(test)]
 mod tests {
+    use crate::test_support;
     use std::collections::{BTreeMap, BTreeSet};
     use std::time::Duration;
 
@@ -238,8 +238,8 @@ mod tests {
     use crate::edit::Notice;
     use crate::edit::test_command::TestCommand as T;
     use crate::id::{ClipId, SequenceId, SequentialIds, TrackId};
-    use crate::model::{Color, Sequence, SequenceSettings, Track};
-    use crate::time::{FrameRate, Time};
+    use crate::model::{Sequence, Track};
+    use crate::time::Time;
 
     fn secs(seconds: i64) -> Time {
         Time::from_seconds(seconds).unwrap()
@@ -253,13 +253,7 @@ mod tests {
             Sequence {
                 id,
                 name: "Main".to_owned(),
-                settings: SequenceSettings {
-                    width: 1920,
-                    height: 1080,
-                    frame_rate: FrameRate::from_integer(30).unwrap(),
-                    sample_rate: 48000,
-                    background: Color::default(),
-                },
+                settings: test_support::settings(1920, 1080),
                 video_tracks: vec![Track::new(TrackId::from_u64(2))],
                 audio_tracks: vec![Track::new(TrackId::from_u64(3))],
                 clips: BTreeMap::new(),
@@ -554,7 +548,7 @@ mod tests {
         let clip = editor.execute(add(0)).unwrap().select[0];
         // Not possible through the public API: change the project behind the history's back.
         let mut tampered = editor.project().clone();
-        let sequence = tampered.sequences.values_mut().next().unwrap();
+        let sequence = tampered.sequence_mut().unwrap();
         sequence.clips.get_mut(&clip).unwrap().start = secs(9);
         editor.project = Arc::new(tampered);
 

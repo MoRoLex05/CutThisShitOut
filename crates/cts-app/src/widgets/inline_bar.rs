@@ -15,14 +15,13 @@ pub struct InlineBar {
     buttons: gtk::Box,
     message: gtk::Label,
     checkbox: gtk::CheckButton,
-    progress: gtk::ProgressBar,
     close: gtk::Button,
 }
 
 impl InlineBar {
     /// A bar with just a message and a close button.
     pub fn new(message: &str) -> Self {
-        // Layout: message and close button on top; checkbox, progress and buttons below. Stacked so
+        // Layout: message and close button on top; checkbox and buttons below. Stacked so
         // the bar also works in a narrow side panel.
         let root = gtk::Box::new(gtk::Orientation::Vertical, 6);
         root.add_css_class("inline-bar");
@@ -38,9 +37,6 @@ impl InlineBar {
         let checkbox = gtk::CheckButton::new();
         checkbox.set_visible(false);
 
-        let progress = gtk::ProgressBar::new();
-        progress.set_visible(false);
-
         let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         buttons.set_halign(gtk::Align::End);
 
@@ -55,7 +51,6 @@ impl InlineBar {
 
         root.append(&top);
         root.append(&checkbox);
-        root.append(&progress);
         root.append(&buttons);
 
         let bar = Self {
@@ -63,7 +58,6 @@ impl InlineBar {
             buttons,
             message,
             checkbox,
-            progress,
             close,
         };
         // Weak: the button is inside `root`, so a strong handle would keep the bar alive for ever.
@@ -119,17 +113,6 @@ impl InlineBar {
     pub fn without_close(self) -> Self {
         self.close.set_visible(false);
         self
-    }
-
-    /// Shows a progress bar (starts empty).
-    pub fn with_progress(self) -> Self {
-        self.progress.set_visible(true);
-        self
-    }
-
-    /// Sets the progress bar, `0.0..=1.0`.
-    pub fn set_progress(&self, fraction: f64) {
-        self.progress.set_fraction(fraction.clamp(0.0, 1.0));
     }
 
     /// Changes the message text.

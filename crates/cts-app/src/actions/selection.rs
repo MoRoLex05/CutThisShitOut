@@ -10,7 +10,6 @@ use cts_core::model::Sequence;
 use gtk::gdk;
 use gtk::prelude::*;
 
-use super::{is_audio, link_members};
 use crate::app::{App, AppAction};
 use crate::timeline::hit::Hit;
 use crate::window::Ui;
@@ -23,8 +22,8 @@ pub(super) fn click(
     additive: bool,
 ) -> Vec<ClipId> {
     let group = match sequence.clips.get(&clip) {
-        Some(c) if is_audio(c) => vec![clip],
-        Some(c) => link_members(sequence, c),
+        Some(c) if c.content.is_audio() => vec![clip],
+        Some(c) => sequence.link_members(c),
         None => Vec::new(),
     };
     if !additive {
@@ -71,7 +70,7 @@ mod tests {
     #[test]
     fn picture_selects_the_pair_and_sound_only_itself() {
         let project = sample_project(2);
-        let sequence = project.sequences.values().next().unwrap();
+        let sequence = project.sequence().unwrap();
         let id = ClipId::from_u64;
         let pick = |current: &[u64], clip, additive| {
             let current = current.iter().map(|&n| id(n)).collect();

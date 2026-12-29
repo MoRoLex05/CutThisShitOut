@@ -1,6 +1,6 @@
 //! Cutting clips in two.
 
-use super::place::{
+use super::tools::{
     check_unlocked, covered, cut, link_members, refused, relink, sequence_of_clip, tidy,
 };
 use super::{EditError, Outcome};
@@ -14,7 +14,7 @@ pub(super) fn split(
     clip: ClipId,
     at: Time,
 ) -> Result<Outcome, EditError> {
-    let sequence = sequence_of_clip(project, clip)?;
+    let (sequence, _) = sequence_of_clip(project, clip)?;
     let at = at.snap_to_frame(sequence.settings.frame_rate)?;
     let mut members = link_members(sequence, clip)?;
     // The clip asked for goes first, so that its right part is selected first.

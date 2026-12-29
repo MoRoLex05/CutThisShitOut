@@ -92,11 +92,7 @@ fn plan(request: ExportRequest, options: ExportOptions) -> Result<Plan, ExportRe
         out_dir,
     } = request;
     let project = Arc::clone(&timeline.project);
-    let sequence = project
-        .sequences
-        .values()
-        .next()
-        .ok_or(ExportRefusal::EmptyTimeline)?;
+    let sequence = project.sequence().ok_or(ExportRefusal::EmptyTimeline)?;
     let rate = preset.frame_rate(sequence.settings.frame_rate);
     // An end beyond the largest time can't come out of the editor.
     let frames = frame_count(sequence, rate).unwrap_or(0);

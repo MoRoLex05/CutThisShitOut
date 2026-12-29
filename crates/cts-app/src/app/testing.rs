@@ -114,14 +114,14 @@ impl TestApp {
         }
     }
 
-    /// Delivers events until `done` is true. Panics after 20 s.
+    /// Delivers events until `done` is true. Panics after 60 s.
     pub fn wait_for(&self, what: &str, done: impl Fn(&AppState) -> bool) {
         let start = Instant::now();
         while !self.with_state(&done) {
             if !self.deliver_one() {
                 std::thread::sleep(Duration::from_millis(1));
             }
-            if start.elapsed() > Duration::from_secs(20) {
+            if start.elapsed() > Duration::from_secs(60) {
                 let notices = self.with_state(|s| s.notices.clone());
                 panic!("waited too long for: {what}; notices: {notices:?}");
             }

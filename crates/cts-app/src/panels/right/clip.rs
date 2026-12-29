@@ -24,16 +24,12 @@ enum Selected {
     Several(usize),
 }
 
-fn is_audio(clip: &Clip) -> bool {
-    matches!(clip.content, ClipContent::Audio { .. })
-}
-
 fn classify(sequence: &Sequence, selection: &HashSet<ClipId>) -> Selected {
     let mut clips: Vec<&Clip> = selection
         .iter()
         .filter_map(|id| sequence.clips.get(id))
         .collect();
-    clips.sort_by_key(|c| (is_audio(c), c.start, c.id));
+    clips.sort_by_key(|c| (c.content.is_audio(), c.start, c.id));
     let Some(&main) = clips.first() else {
         return Selected::Nothing;
     };
@@ -208,11 +204,11 @@ mod tests {
     fn a_linked_pair_is_one_clip() {
         let text = include_str!("../../../../cts-core/tests/fixtures/v1-full.ctso.json");
         let project = Project::from_json_str(text).unwrap();
-        let sequence = project.sequences.values().next().unwrap();
+        let sequence = project.sequence().unwrap();
         let linked = sequence
             .clips
             .values()
-            .find(|c| !is_audio(c) && c.link.is_some())
+            .find(|c| !c.content.is_audio() && c.link.is_some())
             .unwrap();
         let pair: HashSet<ClipId> = sequence
             .clips

@@ -690,7 +690,7 @@ fn edits_save_and_refusals_are_notices() {
     let folder = folder_of(&app);
     app.close();
     let saved = saved_project(&folder);
-    assert_eq!(saved.sequences.values().next().unwrap().clips.len(), 1);
+    assert_eq!(saved.sequence().unwrap().clips.len(), 1);
 }
 
 /// The real audio engine, playing into nothing.
@@ -938,7 +938,7 @@ fn plays_the_real_project_after(middle: Option<AppAction>) -> bool {
     with_clip(&app, dir.path(), 4);
     let clip = app.with_state(|s| *s.selection.iter().next().unwrap());
     let mut scratch = app.with_state(|s| Project::clone(s.content().unwrap()));
-    let sequence = scratch.sequences.values_mut().next().unwrap();
+    let sequence = scratch.sequence_mut().unwrap();
     sequence.clips.get_mut(&clip).unwrap().duration = secs(1);
     app.dispatch(AppAction::DragPreview(Some(DragPreview {
         project: Arc::new(scratch),

@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use cts_core::edit::{Command, Edge};
 use cts_core::id::{ClipId, RandomIds, TrackId};
-use cts_core::model::{Clip, ClipContent, Project, Sequence};
+use cts_core::model::{Clip, Project, Sequence};
 use cts_core::snap::{SnapHit, SnapTargets, snap, snap_move};
 use cts_core::time::{Time, TimeRange};
 use gtk::prelude::*;
@@ -19,7 +19,7 @@ use gtk::{gdk, glib};
 
 use super::Timeline;
 use super::ghost::{self, Ghost};
-use super::hit::{self, HEADER_W, Hit, View};
+use super::hit::{HEADER_W, Hit, View};
 use crate::app::{App, AppAction, DragPreview, Phase, UiUpdate};
 use crate::window::Ui;
 
@@ -44,21 +44,8 @@ pub(super) fn auto_scroll(x: f64, width: f64) -> f64 {
     (depth / SCROLL_ZONE).clamp(-1.0, 1.0) * SCROLL_SPEED
 }
 
-fn end_of(clip: &Clip) -> Time {
-    Time::from_ticks(clip.start.ticks().saturating_add(clip.duration.ticks()))
-}
-
 fn minus(a: Time, b: Time) -> Time {
     Time::from_ticks(a.ticks().saturating_sub(b.ticks()))
-}
-
-fn is_audio(clip: &Clip) -> bool {
-    matches!(clip.content, ClipContent::Audio { .. })
-}
-
-/// The one sequence of a project that has a drag running on it.
-fn sequence_of(project: &Project) -> Option<&Sequence> {
-    project.sequences.values().next()
 }
 
 /// The parts of `old` that `new` doesn't cover. Both sorted and free of overlaps.
@@ -96,14 +83,11 @@ fn overwritten(before: &Sequence, after: &Sequence, group: &[ClipId]) -> Vec<(Tr
             .clips_on(track)
             .into_iter()
             .filter(|c| !group.contains(&c.id))
-            .map(|c| TimeRange {
-                start: c.start,
-                end: end_of(c),
-            })
+            .map(Clip::range)
             .collect()
     };
-    let tracks = before.video_tracks.iter().chain(&before.audio_tracks);
-    tracks
+    before
+        .tracks()
         .flat_map(|t| {
             let lost = subtract(&others(before, t.id), &others(after, t.id));
             lost.into_iter().map(|range| (t.id, range))
@@ -144,24 +128,16 @@ impl Session {
     ) -> Option<Session> {
         let (clip, edge) = match hit {
             Hit::ClipBody { clip, .. } => (clip, None),
-            Hit::ClipEdge { clip, edge, .. } => {
-                let edge = match edge {
-                    hit::Edge::In => Edge::In,
-                    hit::Edge::Out => Edge::Out,
-                };
-                (clip, Some(edge))
-            }
+            Hit::ClipEdge { clip, edge, .. } => (clip, Some(edge)),
             _ => return None,
         };
-        let sequence = sequence_of(&project)?;
+        let sequence = project.sequence()?;
         let dragged = sequence.clips.get(&clip)?;
         let grabbed = match edge {
-            Some(Edge::Out) => end_of(dragged),
+            Some(Edge::Out) => dragged.end(),
             _ => dragged.start,
         };
-        let group = dragged
-            .link
-            .map_or_else(|| vec![clip], |link| sequence.link_group(link));
+        let group = sequence.link_members(dragged);
         let targets = SnapTargets::for_drag(sequence, playhead, clip);
         Some(Session {
             offset: minus(pointer, grabbed),
@@ -192,7 +168,7 @@ impl Session {
         let wanted = minus(pointer, self.offset);
         match self.edge {
             None => {
-                let sequence = sequence_of(&self.base)?;
+                let sequence = self.base.sequence()?;
                 let (start, hit) = snap_move(
                     sequence,
                     self.clip,
@@ -239,17 +215,13 @@ impl Session {
     }
 
     fn ghost(&self, scratch: &Project, hit: Option<SnapHit>) -> Option<Ghost> {
-        let before = sequence_of(&self.base)?;
-        let after = sequence_of(scratch)?;
-        let range = |c: &Clip| TimeRange {
-            start: c.start,
-            end: end_of(c),
-        };
+        let before = self.base.sequence()?;
+        let after = scratch.sequence()?;
         let clips = |sequence: &Sequence| -> Vec<(ClipId, TrackId, TimeRange)> {
             self.group
                 .iter()
                 .filter_map(|id| sequence.clips.get(id))
-                .map(|c| (c.id, c.track, range(c)))
+                .map(|c| (c.id, c.track, c.range()))
                 .collect()
         };
         // Sound may end up to a frame short of the line it was snapped to.
@@ -261,12 +233,12 @@ impl Session {
                 .any(|c| {
                     let edges = match self.edge {
                         Some(Edge::In) => [Some(c.start), None],
-                        Some(Edge::Out) => [Some(end_of(c)), None],
-                        None => [Some(c.start), Some(end_of(c))],
+                        Some(Edge::Out) => [Some(c.end()), None],
+                        None => [Some(c.start), Some(c.end())],
                     };
                     edges.into_iter().flatten().any(|edge| {
                         let off = edge.ticks().abs_diff(at.ticks());
-                        off == 0 || (is_audio(c) && off < frame.ticks().unsigned_abs())
+                        off == 0 || (c.content.is_audio() && off < frame.ticks().unsigned_abs())
                     })
                 })
         };
@@ -284,15 +256,15 @@ impl Session {
 
     /// The first frame after a dragged In edge, or the last before a dragged Out edge.
     fn preview(&self, scratch: Project, edge: Edge) -> Option<DragPreview> {
-        let sequence = sequence_of(&scratch)?;
+        let sequence = scratch.sequence()?;
         let members = self.group.iter().filter_map(|id| sequence.clips.get(id));
         // The picture if there is one.
-        let shown = members.min_by_key(|c| (is_audio(c), c.id != self.clip))?;
+        let shown = members.min_by_key(|c| (c.content.is_audio(), c.id != self.clip))?;
         let at = match edge {
             Edge::In => shown.start,
             Edge::Out => {
                 let frame = Time::from_frame(1, sequence.settings.frame_rate).ok()?;
-                minus(end_of(shown), frame).max(shown.start)
+                minus(shown.end(), frame).max(shown.start)
             }
         };
         Some(DragPreview {
@@ -555,7 +527,7 @@ mod tests {
         }
     }
 
-    fn edge(clip: u64, edge: hit::Edge) -> Hit {
+    fn edge(clip: u64, edge: Edge) -> Hit {
         Hit::ClipEdge {
             clip: id(clip),
             track: V1,
@@ -612,7 +584,7 @@ mod tests {
     #[test]
     fn a_trim_stops_at_the_neighbour_and_hides_the_line_it_did_not_reach() {
         // The Out edge of the first pair can't go right: the second pair is there.
-        let mut drag = session(edge(1, hit::Edge::Out), 2.0);
+        let mut drag = session(edge(1, Edge::Out), 2.0);
         let update = drag.update(seconds(9.0), seconds(0.2), true).unwrap();
         assert_eq!(update.ghost.clips[0].2, range(0.0, 2.0));
         assert_eq!(update.ghost.snap, None);
@@ -643,14 +615,7 @@ mod tests {
             let clips = &s.sequence().unwrap().clips;
             [1, 2].map(|n| {
                 let c = &clips[&id(n)];
-                (
-                    c.id,
-                    c.track,
-                    TimeRange {
-                        start: c.start,
-                        end: end_of(c),
-                    },
-                )
+                (c.id, c.track, c.range())
             })
         });
         assert_eq!(update.ghost.clips, clips);
@@ -678,6 +643,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "measures speed; run in release"]
     fn a_drag_step_with_500_clips_takes_a_few_milliseconds() {
         let base = Arc::new(project(250));
         let mut drag = Session::begin(base, seconds(0.0), body(1), seconds(0.0)).unwrap();

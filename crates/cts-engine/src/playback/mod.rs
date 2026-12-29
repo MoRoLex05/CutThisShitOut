@@ -26,10 +26,11 @@ pub(crate) mod cache;
 pub mod decoders;
 mod system_clock;
 
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::io;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -184,7 +185,7 @@ pub fn spawn(
         commands,
         newest: AtomicU64::new(0),
         valid_from: Arc::clone(&valid_from),
-        last_move: AtomicU8::new(OTHER),
+        last_move: Cell::new(Move::Other),
         stop,
         counters,
         reader,
@@ -193,9 +194,13 @@ pub fn spawn(
     Ok((handle, EngineEvents { events, valid_from }))
 }
 
-const OTHER: u8 = 0;
-const SCRUB: u8 = 1;
-const STEP: u8 = 2;
+/// What the last command that concerns the playhead was.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Move {
+    Scrub,
+    Step,
+    Other,
+}
 
 /// Controls the engine. Dropping it stops the engine and waits for its thread, which takes at most as long as
 /// decoding one frame.
@@ -204,8 +209,9 @@ pub struct EngineHandle {
     newest: AtomicU64,
     /// Shared with [`EngineEvents`]: the oldest generation still worth showing.
     valid_from: Arc<AtomicU64>,
-    /// `SCRUB`, `STEP` or `OTHER`: whether the next command continues a drag or a held key.
-    last_move: AtomicU8,
+    /// Whether the next command continues a drag or a held key. Being a `Cell`, it also keeps the handle from
+    /// being shared between threads.
+    last_move: Cell<Move>,
     stop: Arc<AtomicBool>,
     counters: Arc<Counters>,
     reader: Arc<dyn ClockReader>,
@@ -214,14 +220,11 @@ pub struct EngineHandle {
 
 impl EngineHandle {
     /// Queues a command and returns the generation that frames belong to from now on.
-    ///
-    /// Commands from several threads at once could be queued in a different order than their generations; send
-    /// from one thread.
     pub fn send(&self, command: EngineCmd) -> u64 {
         let this_move = match command {
-            EngineCmd::Scrub(_) => Some(SCRUB),
-            EngineCmd::Step(_) => Some(STEP),
-            EngineCmd::Seek(_) | EngineCmd::Play | EngineCmd::Pause => Some(OTHER),
+            EngineCmd::Scrub(_) => Some(Move::Scrub),
+            EngineCmd::Step(_) => Some(Move::Step),
+            EngineCmd::Seek(_) | EngineCmd::Play | EngineCmd::Pause => Some(Move::Other),
             EngineCmd::SetTimeline(_) | EngineCmd::SetPreviewSize(..) => None,
         };
         let moves = matches!(
@@ -229,12 +232,12 @@ impl EngineHandle {
             EngineCmd::Seek(_) | EngineCmd::Scrub(_) | EngineCmd::Step(_)
         );
         let last_move = match this_move {
-            Some(this_move) => self.last_move.swap(this_move, Ordering::AcqRel),
-            None => OTHER,
+            Some(this_move) => self.last_move.replace(this_move),
+            None => Move::Other,
         };
         let generation = if moves {
             let generation = self.newest.fetch_add(1, Ordering::AcqRel) + 1;
-            if last_move == OTHER || this_move != Some(last_move) {
+            if last_move == Move::Other || this_move != Some(last_move) {
                 self.valid_from.store(generation, Ordering::Release);
             }
             generation
@@ -430,8 +433,14 @@ impl Engine {
             self.cache
                 .retain_media(|media| old.get(&media) == new.get(&media));
         }
-        self.end = sequence(&timeline).map_or(Time::ZERO, end_of);
-        self.rate = sequence(&timeline).map(|sequence| sequence.settings.frame_rate);
+        self.end = timeline
+            .project
+            .sequence()
+            .map_or(Time::ZERO, Sequence::end);
+        self.rate = timeline
+            .project
+            .sequence()
+            .map(|sequence| sequence.settings.frame_rate);
         self.clock.set_timeline(timeline.clone());
         self.timeline = Some(timeline);
         self.opened_until = None;
@@ -629,14 +638,17 @@ impl Engine {
 
     fn render(&mut self, timeline: &Timeline, frame: i64, reach: Reach) {
         let time = self.time_of(frame);
-        let size = sequence(timeline).map_or(DEFAULT_PREVIEW_SIZE, |sequence| {
-            let canvas = (sequence.settings.width, sequence.settings.height);
-            let limit = (
-                self.preview_size.0.clamp(2, canvas.0.max(2)) & !1,
-                self.preview_size.1.clamp(2, canvas.1.max(2)) & !1,
-            );
-            render::fit(canvas, limit)
-        });
+        let size = timeline
+            .project
+            .sequence()
+            .map_or(DEFAULT_PREVIEW_SIZE, |sequence| {
+                let canvas = (sequence.settings.width, sequence.settings.height);
+                let limit = (
+                    self.preview_size.0.clamp(2, canvas.0.max(2)) & !1,
+                    self.preview_size.1.clamp(2, canvas.1.max(2)) & !1,
+                );
+                render::fit(canvas, limit)
+            });
         let cache = Some(&mut self.cache);
         let picture = render::render(timeline, time, size, &mut self.decoders, cache, reach);
         self.counters
@@ -655,7 +667,7 @@ impl Engine {
     /// Opens the file of the next clip while there is time, because that can take longer than the frames
     /// decoded ahead last.
     fn open_ahead(&mut self, timeline: &Timeline, position: Time) {
-        let Some(sequence) = sequence(timeline) else {
+        let Some(sequence) = timeline.project.sequence() else {
             return;
         };
         let Some(boundary) = sequence.next_boundary_after(position) else {
@@ -719,18 +731,4 @@ impl Engine {
             }
         }
     }
-}
-
-fn sequence(timeline: &Timeline) -> Option<&Sequence> {
-    timeline.project.sequences.values().next()
-}
-
-/// Where the last clip ends.
-fn end_of(sequence: &Sequence) -> Time {
-    sequence
-        .clips
-        .values()
-        .map(|clip| clip.start.checked_add(clip.duration).unwrap_or(Time::MAX))
-        .max()
-        .unwrap_or(Time::ZERO)
 }

@@ -3,10 +3,9 @@
 //!
 //! `cts-app <project folder>` opens that project.
 //!
-//! Developer flags (not shown to users): `--no-audio` never touches the sound device; `--ui-demo` shows an inline bar; `--render-png <path>` renders
+//! Developer flags (not shown to users): `--no-audio` never touches the sound device; `--render-png <path>` renders
 //! the window to a PNG from inside the app and quits (implies `--no-audio`); `--browse-dir <path>` starts the file browser in that
-//! folder instead of the Videos folder (for screenshots and tests, so real folders are not read);
-//! `--timeline-demo <project folder>` shows that project read-only in the timeline.
+//! folder instead of the Videos folder (for screenshots and tests, so real folders are not read).
 
 mod actions;
 mod app;
@@ -38,27 +37,22 @@ const APP_ID: &str = "org.cutthisshitout.App";
 
 /// Command-line flags, read by hand so GTK does not have to know about them.
 struct Flags {
-    ui_demo: bool,
     render_png: Option<PathBuf>,
     browse_dir: Option<PathBuf>,
-    timeline_demo: Option<PathBuf>,
     no_audio: bool,
     project: Option<PathBuf>,
 }
 
 fn parse_flags() -> Flags {
     let mut flags = Flags {
-        ui_demo: false,
         render_png: None,
         browse_dir: None,
-        timeline_demo: None,
         no_audio: false,
         project: None,
     };
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
         match arg.to_string_lossy().as_ref() {
-            "--ui-demo" => flags.ui_demo = true,
             "--no-audio" => flags.no_audio = true,
             "--render-png" => match args.next() {
                 Some(path) => flags.render_png = Some(PathBuf::from(path)),
@@ -71,13 +65,6 @@ fn parse_flags() -> Flags {
                 Some(path) => flags.browse_dir = Some(PathBuf::from(path)),
                 None => {
                     eprintln!("--browse-dir needs a folder path");
-                    std::process::exit(2);
-                }
-            },
-            "--timeline-demo" => match args.next() {
-                Some(path) => flags.timeline_demo = Some(PathBuf::from(path)),
-                None => {
-                    eprintln!("--timeline-demo needs a project folder");
                     std::process::exit(2);
                 }
             },
@@ -165,7 +152,6 @@ fn install_features(app: &App, ui: &Ui) {
     panels::right::install(app, ui);
     timeline::drag::install(app, ui);
     timeline::drop::install(app, ui);
-    timeline::ghost::install(app, ui);
 }
 
 fn main() -> glib::ExitCode {
@@ -199,13 +185,6 @@ fn main() -> glib::ExitCode {
         app.start();
         let _ = slot.set(app.clone());
 
-        if flags.ui_demo {
-            ui.add_demo_bar();
-        }
-        if let Some(folder) = &flags.timeline_demo {
-            ui.show_editor(true);
-            timeline::show_demo(&ui.timeline, folder.clone());
-        }
         if let Some(folder) = &flags.project {
             app.dispatch(AppAction::OpenProject(folder.clone()));
         }

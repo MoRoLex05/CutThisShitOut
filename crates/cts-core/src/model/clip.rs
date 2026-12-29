@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::look::Look;
 use super::{HasId, finite_f32, is_default, is_false, is_one, positive_rational};
 use crate::id::{ClipId, LinkId, MediaId, TrackId};
-use crate::time::{Rational, Time};
+use crate::time::{Rational, Time, TimeRange};
 
 /// A piece of the timeline that shows or plays part of a media source (or generated content).
 ///
@@ -45,6 +45,21 @@ impl HasId for Clip {
     }
 }
 
+impl Clip {
+    /// The first moment after the clip. Saturates on values that validation refuses anyway.
+    pub fn end(&self) -> Time {
+        Time::from_ticks(self.start.ticks().saturating_add(self.duration.ticks()))
+    }
+
+    /// The part of the timeline the clip covers.
+    pub fn range(&self) -> TimeRange {
+        TimeRange {
+            start: self.start,
+            end: self.end(),
+        }
+    }
+}
+
 /// What a clip shows or plays. The variant must match its track kind: `Visual` and `Text` on video tracks,
 /// `Audio` on audio tracks (checked by validation). Written as `{"type": "visual", ...}`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -71,6 +86,21 @@ pub enum ClipContent {
         #[serde(default, skip_serializing_if = "is_default")]
         look: Look,
     },
+}
+
+impl ClipContent {
+    /// Sound, which belongs on an audio track. Everything else is a picture.
+    pub fn is_audio(&self) -> bool {
+        matches!(self, ClipContent::Audio { .. })
+    }
+
+    /// The media file that is read. `None` for text.
+    pub fn media(&self) -> Option<MediaId> {
+        match self {
+            ClipContent::Visual { media, .. } | ClipContent::Audio { media, .. } => Some(*media),
+            ClipContent::Text { .. } => None,
+        }
+    }
 }
 
 /// The text of a text clip. Font, colour and outline come later as more fields with defaults.

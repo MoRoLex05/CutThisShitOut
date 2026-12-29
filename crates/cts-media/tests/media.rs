@@ -9,28 +9,22 @@ use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
+
+#[path = "support/gen_fixtures.rs"]
+mod gen_fixtures;
 
 use cts_core::time::{Rational, Time};
 use cts_media::{FrameIndex, MediaError, MediaKind, probe, pts_to_time};
+use gen_fixtures::{cache_dir as fixture_dir, tools_available, words};
 
 // ---------------------------------------------------------------------------------------------------------
 // Helpers: tools, fixtures, ffprobe answers
 // ---------------------------------------------------------------------------------------------------------
 
-/// True if both `ffmpeg` and `ffprobe` can be run.
-fn tools_available() -> bool {
-    static AVAILABLE: OnceLock<bool> = OnceLock::new();
-    *AVAILABLE.get_or_init(|| {
-        let works = |tool: &str| {
-            Command::new(tool)
-                .arg("-version")
-                .output()
-                .is_ok_and(|out| out.status.success())
-        };
-        works("ffmpeg") && works("ffprobe")
-    })
+/// The cached file `name`, generated with `ffmpeg <args> <file>`. `args` is split at spaces.
+fn fixture(name: &str, args: &str) -> PathBuf {
+    gen_fixtures::fixture(name, &words(args))
 }
 
 /// Returns early from a test (as a skip) when the tools are missing.
@@ -69,37 +63,6 @@ fn command_line(template: &str, input: Option<&Path>) -> Vec<OsString> {
         .collect()
 }
 
-/// Folder for generated media. Bump the version when a recipe changes, so old files aren't reused.
-fn fixture_dir() -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cts-media-fixtures-v2");
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
-/// The file `name` in the fixture folder, generated with `ffmpeg <args> <output>` if it doesn't exist yet.
-/// `args` is a command line for [`command_line`]. The file is written under a temporary name and renamed,
-/// so an interrupted run never leaves half a file.
-fn fixture(name: &str, args: &str) -> PathBuf {
-    fixture_from(name, args, None)
-}
-
-/// Like [`fixture`], made from another file, which replaces the word `INPUT` in `args`.
-fn fixture_from(name: &str, args: &str, input: Option<&Path>) -> PathBuf {
-    static LOCK: Mutex<()> = Mutex::new(());
-    let _guard = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let path = fixture_dir().join(name);
-    if !path.exists() {
-        // Keep the extension last: ffmpeg picks the output format from it.
-        let partial = fixture_dir().join(format!("partial-{name}"));
-        let mut all_args = command_line("-hide_banner -loglevel error -y", None);
-        all_args.extend(command_line(args, input));
-        all_args.push(partial.clone().into_os_string());
-        run("ffmpeg", &all_args);
-        std::fs::rename(&partial, &path).unwrap();
-    }
-    path
-}
-
 /// 2 s of 30 fps H.264 with B-frames, a keyframe every 15 frames, plus 48 kHz AAC audio.
 fn cfr_clip() -> PathBuf {
     fixture(
@@ -126,10 +89,11 @@ fn vfr_clip() -> PathBuf {
 /// The CFR clip cut by stream copy at 0.3 s: MP4 edit list, the first 9 packets are marked "discard".
 fn edit_list_clip() -> PathBuf {
     let source = cfr_clip();
-    fixture_from(
+    gen_fixtures::fixture_from(
         "edit-list.mp4",
-        "-ss 0.3 -i INPUT -c copy -an",
-        Some(&source),
+        &["-ss", "0.3"],
+        &source,
+        &words("-c copy -an"),
     )
 }
 
@@ -139,10 +103,11 @@ fn duplicate_timestamp_clip() -> PathBuf {
         "dup-base.mkv",
         "-f lavfi -i testsrc=s=96x64:r=25:d=1 -c:v libx264 -bf 0 -g 10 -pix_fmt yuv420p",
     );
-    fixture_from(
+    gen_fixtures::fixture_from(
         "duplicate-pts.mkv",
-        "-i INPUT -c copy -bsf:v setts=ts='if(eq(N,5),PREV_INPTS,PTS)'",
-        Some(&base),
+        &[],
+        &base,
+        &words("-c copy -bsf:v setts=ts='if(eq(N,5),PREV_INPTS,PTS)'"),
     )
 }
 
@@ -578,8 +543,8 @@ fn orientation_matches_ffmpeg_autorotate() {
         ("orient-v.mp4", "-display_vflip", 180, true),
     ];
     for (name, display_options, rotation, mirrored) in cases {
-        let args = format!("{display_options} -i INPUT -c copy");
-        let path = fixture_from(name, &args, Some(&base));
+        let path =
+            gen_fixtures::fixture_from(name, &words(display_options), &base, &words("-c copy"));
         let video = probe(&path).unwrap().video.unwrap();
         assert_eq!(
             (video.rotation, video.mirrored),
@@ -888,8 +853,12 @@ fn skip_without_vaapi() -> bool {
 /// owner's phone (shown turned 270° clockwise).
 fn rotated_clip(name: &str, display_options: &str) -> PathBuf {
     let source = cfr_clip();
-    let args = format!("{display_options} -i INPUT -c copy -an");
-    fixture_from(name, &args, Some(&source))
+    gen_fixtures::fixture_from(
+        name,
+        &words(display_options),
+        &source,
+        &words("-c copy -an"),
+    )
 }
 
 /// 2 s of 8-bit HEVC with B-frames and open GOPs, like spike S2's phone-style clip.
@@ -1228,7 +1197,8 @@ fn twice_rounded_timestamps_show_every_frame_once() {
         "twice-base.mkv",
         "-f lavfi -i testsrc2=s=160x96:r=30 -frames:v 150 -c:v libx264 -bf 2 -g 16 -pix_fmt yuv420p",
     );
-    let cut = fixture_from("twice-cut.mkv", "-ss 1.07 -i INPUT -c copy", Some(&base));
+    let cut =
+        gen_fixtures::fixture_from("twice-cut.mkv", &["-ss", "1.07"], &base, &words("-c copy"));
     let late = fixture(
         "twice-late.mkv",
         "-f lavfi -i testsrc2=s=160x96:r=30 -frames:v 150 -vf setpts=PTS+16/30/TB -c:v libx264 -bf 2 \

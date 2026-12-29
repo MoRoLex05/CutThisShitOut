@@ -2,10 +2,9 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 use cts_core::id::{ClipId, MediaId};
-use cts_core::model::Project;
 use cts_core::time::Time;
 use gtk::glib::subclass::Signal;
 use gtk::prelude::*;
@@ -28,7 +27,6 @@ struct Content {
 
 #[derive(Default)]
 pub struct Timeline {
-    pub(super) project: RefCell<Option<Arc<Project>>>,
     pub(super) lanes: RefCell<Lanes>,
     pub(super) selection: RefCell<HashSet<ClipId>>,
     pub(super) missing: RefCell<HashSet<MediaId>>,

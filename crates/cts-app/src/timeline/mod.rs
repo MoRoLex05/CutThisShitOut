@@ -13,16 +13,13 @@ mod imp;
 pub mod sample;
 
 use std::collections::HashSet;
-use std::path::PathBuf;
-use std::sync::Arc;
 
-use cts_core::file::{MediaState, ProjectFolder, check_media, load};
 use cts_core::id::{ClipId, MediaId};
 use cts_core::model::Project;
 use cts_core::time::Time;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use gtk::{gdk, gio, glib};
+use gtk::{gdk, glib};
 
 use hit::{Hit, Lanes, View};
 
@@ -44,16 +41,11 @@ impl Timeline {
     }
 
     /// Shows the first sequence of `project`. Zoom and scroll stay as they are.
-    pub fn set_project(&self, project: Arc<Project>) {
+    pub fn set_project(&self, project: &Project) {
         let imp = self.imp();
-        imp.lanes.replace(Lanes::from_project(&project));
-        imp.project.replace(Some(project));
+        imp.lanes.replace(Lanes::from_project(project));
         imp.invalidate();
         self.queue_resize();
-    }
-
-    pub fn project(&self) -> Option<Arc<Project>> {
-        self.imp().project.borrow().clone()
     }
 
     /// Cheap: only the line is drawn anew.
@@ -152,73 +144,12 @@ impl Timeline {
     }
 }
 
-/// Reads a project folder for `--timeline-demo`. Blocking.
-fn read_demo(path: &std::path::Path) -> Result<(Project, HashSet<MediaId>), String> {
-    let folder = ProjectFolder::open(path).map_err(|e| e.to_string())?;
-    let (project, _) = load(&folder).map_err(|e| e.to_string())?;
-    let missing = check_media(&project, &folder)
-        .into_iter()
-        .filter(|(_, state)| matches!(state, MediaState::Missing | MediaState::Changed))
-        .map(|(id, _)| id)
-        .collect();
-    Ok((project, missing))
-}
-
-/// Developer flag: shows a project read-only, with click-to-select and a playhead that follows the ruler.
-pub fn show_demo(timeline: &Timeline, path: PathBuf) {
-    timeline.connect_ruler_dragged(|timeline, time| timeline.set_playhead(time));
-    timeline.connect_clip_clicked(|timeline, clip, _| {
-        let Some(project) = timeline.project() else {
-            return;
-        };
-        let Some(sequence) = project.sequences.values().next() else {
-            return;
-        };
-        let group = sequence
-            .clips
-            .get(&clip)
-            .and_then(|c| c.link)
-            .map_or_else(|| vec![clip], |link| sequence.link_group(link));
-        timeline.set_selection(group.into_iter().collect());
-    });
-
-    let timeline = timeline.clone();
-    glib::spawn_future_local(async move {
-        match gio::spawn_blocking(move || read_demo(&path)).await {
-            Ok(Ok((project, missing))) => {
-                timeline.set_missing_media(missing);
-                timeline.set_project(Arc::new(project));
-            }
-            Ok(Err(error)) => eprintln!("cannot show the project: {error}"),
-            Err(_) => eprintln!("loading the project failed unexpectedly"),
-        }
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::Instant;
 
     use super::*;
     use crate::timeline::sample::sample_project;
-
-    /// Writes a demo project folder into `$CTS_DEMO_DIR` for looking at `--timeline-demo`.
-    #[test]
-    #[ignore = "writes a folder; set CTS_DEMO_DIR"]
-    fn write_demo_project() {
-        let parent = PathBuf::from(std::env::var("CTS_DEMO_DIR").expect("CTS_DEMO_DIR"));
-        let folder = ProjectFolder::create(&parent, "timeline-demo").unwrap();
-        let mut project = sample_project(12);
-        // The first two files exist and match; the third stays missing.
-        for media in project.media.values_mut().take(2) {
-            let path = folder.resolve(&media.path).unwrap();
-            std::fs::write(&path, b"x").unwrap();
-            media.fingerprint = cts_core::file::fingerprint(&path).unwrap();
-        }
-        let bytes = cts_core::file::save_bytes(&project).unwrap();
-        folder.write_project(&bytes).unwrap();
-        println!("{}", folder.path().display());
-    }
 
     /// Needs a display (a headless compositor is enough). Prints redraw times for 500 clips.
     #[test]
@@ -232,7 +163,7 @@ mod tests {
             .child(&timeline)
             .build();
         window.present();
-        timeline.set_project(Arc::new(sample_project(250)));
+        timeline.set_project(&sample_project(250));
         let context = glib::MainContext::default();
         let until = Instant::now() + std::time::Duration::from_secs(1);
         while Instant::now() < until {

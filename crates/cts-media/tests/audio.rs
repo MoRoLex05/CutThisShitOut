@@ -1,36 +1,25 @@
 //! Tests of the audio decoder (plan task M3) against generated files.
 //!
 //! The files are generated with the `ffmpeg` command-line tool on first use, into Cargo's temporary folder
-//! for integration tests (`target/tmp/`, never committed). The helpers at the top mirror those of
-//! `tests/media.rs`; every test is skipped, with a message, when `ffmpeg` is not on `PATH`.
+//! for integration tests (`target/tmp/`, never committed). Every test is skipped, with a message, when `ffmpeg` is not on `PATH`.
 //!
 //! All checks are numeric. Nothing is played or recorded.
 
 use std::f64::consts::PI;
-use std::ffi::{OsStr, OsString};
-use std::fmt::Debug;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
+
+#[path = "support/gen_fixtures.rs"]
+mod gen_fixtures;
 
 use cts_core::time::Time;
 use cts_media::audio::{OUTPUT_CHANNELS, OUTPUT_RATE};
 use cts_media::{AudioDecoder, MediaError, probe};
+use gen_fixtures::{cache_dir as fixture_dir, tools_available};
 
 // ---------------------------------------------------------------------------------------------------------
 // Helpers: tools and fixtures
 // ---------------------------------------------------------------------------------------------------------
-
-fn tools_available() -> bool {
-    static AVAILABLE: OnceLock<bool> = OnceLock::new();
-    *AVAILABLE.get_or_init(|| {
-        Command::new("ffmpeg")
-            .arg("-version")
-            .output()
-            .is_ok_and(|out| out.status.success())
-    })
-}
 
 /// Returns early from a test (as a skip) when `ffmpeg` is missing.
 macro_rules! require_tools {
@@ -42,44 +31,9 @@ macro_rules! require_tools {
     };
 }
 
-fn run<S: AsRef<OsStr> + Debug>(program: &str, args: &[S]) {
-    let output = Command::new(program)
-        .args(args)
-        .output()
-        .unwrap_or_else(|err| panic!("cannot run {program}: {err}"));
-    assert!(
-        output.status.success(),
-        "{program} {args:?} failed:\n{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
-
-/// Folder for generated media. Bump the version when a recipe changes, so old files aren't reused.
-fn fixture_dir() -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cts-media-audio-fixtures-v1");
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
-/// The file `name` in the fixture folder, generated with `ffmpeg <args> <output>` if it doesn't exist yet.
-/// `args` is split at spaces (no shell, so no quoting). Written under a temporary name and renamed, so an
-/// interrupted run never leaves half a file.
+/// The cached file `name`, generated with `ffmpeg <args> <file>`. `args` is split at spaces.
 fn fixture(name: &str, args: &str) -> PathBuf {
-    static LOCK: Mutex<()> = Mutex::new(());
-    let _guard = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let path = fixture_dir().join(name);
-    if !path.exists() {
-        let partial = fixture_dir().join(format!("partial-{name}"));
-        let mut all_args: Vec<OsString> = "-hide_banner -loglevel error -y"
-            .split_whitespace()
-            .map(OsString::from)
-            .collect();
-        all_args.extend(args.split_whitespace().map(OsString::from));
-        all_args.push(partial.clone().into_os_string());
-        run("ffmpeg", &all_args);
-        std::fs::rename(&partial, &path).unwrap();
-    }
-    path
+    gen_fixtures::fixture(name, &gen_fixtures::words(args))
 }
 
 /// Left channel amplitude of the test tones; the right channel is half as loud, to catch swapped channels.

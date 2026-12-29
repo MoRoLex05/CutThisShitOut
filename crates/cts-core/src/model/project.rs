@@ -44,6 +44,15 @@ impl Project {
         }
     }
 
+    /// The timeline. `None` before the first clip was added.
+    pub fn sequence(&self) -> Option<&Sequence> {
+        self.sequences.values().next()
+    }
+
+    pub fn sequence_mut(&mut self) -> Option<&mut Sequence> {
+        self.sequences.values_mut().next()
+    }
+
     /// The text of `project.ctso.json`: pretty-printed JSON with two-space indent and a trailing newline. The
     /// same project always gives the same text.
     ///

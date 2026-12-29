@@ -2,10 +2,10 @@
 
 use cts_core::id::{ClipId, LinkId, MediaId, SequenceId, TrackId};
 use cts_core::model::{
-    Clip, ClipContent, Color, Fades, Fingerprint, MediaKind, MediaSource, Mix, Probe, Project,
-    QuickHash, RelPath, Sequence, SequenceSettings, Timing, Track,
+    Clip, ClipContent, MediaKind, MediaSource, Mix, Project, RelPath, Sequence, Track,
 };
-use cts_core::time::{FrameRate, Time};
+use cts_core::test_support;
+use cts_core::time::Time;
 
 /// `pairs` linked video + audio clips (so `2 * pairs` clips) on V1 and A1. Each is 2 to 4 s long, with a
 /// 1 s gap after every third pair. Every fifth audio clip is muted; the third media item's file is absent.
@@ -17,16 +17,9 @@ pub fn sample_project(pairs: u64) -> Project {
         project.media.insert(
             id,
             MediaSource {
-                id,
                 name: (*name).into(),
                 path: RelPath::new(format!("media/{name}")),
-                imported_from: None,
-                fingerprint: Fingerprint {
-                    size: 1,
-                    quick_hash: QuickHash::from_bytes([0; 32]),
-                },
-                kind: MediaKind::Video,
-                probe: Probe::default(),
+                ..test_support::media(id, MediaKind::Video)
             },
         );
     }
@@ -41,10 +34,7 @@ pub fn sample_project(pairs: u64) -> Project {
         for (n, track) in [video, audio].into_iter().enumerate() {
             let id = ClipId::from_u64(i * 2 + n as u64 + 1);
             let content = if track == video {
-                ClipContent::Visual {
-                    media,
-                    look: Default::default(),
-                }
+                test_support::visual(media)
             } else {
                 ClipContent::Audio {
                     media,
@@ -58,19 +48,14 @@ pub fn sample_project(pairs: u64) -> Project {
             clips.insert(
                 id,
                 Clip {
-                    id,
-                    track,
-                    start: Time::from_seconds(start).unwrap(),
-                    duration: Time::from_seconds(length).unwrap(),
                     link: Some(LinkId::from_u64(i + 1)),
-                    content,
-                    timing: Timing::Play {
-                        source_in: Time::ZERO,
-                        speed: Default::default(),
-                        repeat: None,
-                    },
-                    fades: Fades::default(),
-                    effects: Vec::new(),
+                    ..test_support::clip(
+                        id,
+                        track,
+                        Time::from_seconds(start).unwrap(),
+                        Time::from_seconds(length).unwrap(),
+                        content,
+                    )
                 },
             );
         }
@@ -83,13 +68,7 @@ pub fn sample_project(pairs: u64) -> Project {
         Sequence {
             id,
             name: "Main".into(),
-            settings: SequenceSettings {
-                width: 1920,
-                height: 1080,
-                frame_rate: FrameRate::from_integer(30).unwrap(),
-                sample_rate: 48_000,
-                background: Color::default(),
-            },
+            settings: test_support::settings(1920, 1080),
             video_tracks: vec![Track::new(video)],
             audio_tracks: vec![Track::new(audio)],
             clips,

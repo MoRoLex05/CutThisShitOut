@@ -2,8 +2,9 @@
 
 use std::sync::Arc;
 
+use cts_core::edit::Edge;
 use cts_core::id::{ClipId, MediaId, TrackId};
-use cts_core::model::{ClipContent, Project};
+use cts_core::model::{ClipContent, Project, Sequence};
 use cts_core::time::{FrameRate, Time, TimeRange};
 
 /// Width of the track headers; time starts to their right.
@@ -140,26 +141,24 @@ impl Default for Lanes {
 
 impl Lanes {
     pub fn from_project(project: &Project) -> Lanes {
-        let sequence = project.sequences.values().next();
+        let sequence = project.sequence();
         let rate = sequence.map_or_else(
             || FrameRate::from_integer(30).expect("30 fps is a valid rate"),
             |s| s.settings.frame_rate,
         );
         let mut lanes = Vec::new();
-        let mut end = Time::ZERO;
+        let end = sequence.map_or(Time::ZERO, Sequence::end);
         let mut y = RULER_H + LANE_SPACING;
         let mut push = |track: Option<TrackId>, label: String, audio: bool| {
             let mut clips = Vec::new();
             let mut gaps = Vec::new();
             if let (Some(sequence), Some(track)) = (sequence, track) {
                 for clip in sequence.clips_on(track) {
-                    let clip_end =
-                        Time::from_ticks(clip.start.ticks().saturating_add(clip.duration.ticks()));
-                    end = end.max(clip_end);
-                    let (media, muted, text) = match &clip.content {
-                        ClipContent::Visual { media, .. } => (Some(*media), false, None),
-                        ClipContent::Audio { media, mix, .. } => (Some(*media), mix.muted, None),
-                        ClipContent::Text { text, .. } => (None, false, Some(&text.content)),
+                    let media = clip.content.media();
+                    let (muted, text) = match &clip.content {
+                        ClipContent::Visual { .. } => (false, None),
+                        ClipContent::Audio { mix, .. } => (mix.muted, None),
+                        ClipContent::Text { text, .. } => (false, Some(&text.content)),
                     };
                     let name = media
                         .and_then(|id| project.media.get(&id))
@@ -169,11 +168,11 @@ impl Lanes {
                     clips.push(ClipSpan {
                         id: clip.id,
                         start: clip.start,
-                        end: clip_end,
+                        end: clip.end(),
                         media,
                         // One line only: a text clip may have several.
                         name: name.lines().next().unwrap_or("").into(),
-                        linked: clip.link.is_some_and(|l| sequence.link_group(l).len() > 1),
+                        linked: clip.link.is_some(),
                         muted,
                     });
                 }
@@ -224,12 +223,6 @@ impl Lanes {
             .last()
             .map_or(RULER_H, |l| l.y + l.height + LANE_SPACING)
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Edge {
-    In,
-    Out,
 }
 
 /// What is under a point of the widget.
@@ -348,8 +341,7 @@ const LABEL_SPACING: f64 = 90.0;
 
 /// The labelled ticks between `x = HEADER_W` (minus one step) and `width`.
 pub fn ruler_ticks(view: &View, rate: FrameRate, width: f64) -> Vec<(Time, String)> {
-    let r = rate.as_rational();
-    let fps = *r.numer() as f64 / *r.denom() as f64;
+    let fps = rate.as_f64();
     let min_seconds = LABEL_SPACING / view.zoom;
 
     // Below one second the ticks sit on frames, above it on whole seconds.
@@ -550,7 +542,7 @@ mod tests {
     #[test]
     fn gaps_match_the_sequence_and_are_hit() {
         let project = sample_project(20);
-        let sequence = project.sequences.values().next().unwrap();
+        let sequence = project.sequence().unwrap();
         let l = Lanes::from_project(&project);
         for lane in &l.lanes {
             assert_eq!(lane.gaps, sequence.gaps(lane.track.unwrap()));

@@ -32,6 +32,8 @@ pub(super) enum RunError {
     Job(JobError),
     /// The output file grew past the allowed size.
     TooBig,
+    /// The run took longer than its time limit.
+    TimedOut,
     /// ffmpeg failed. For the user.
     Ffmpeg(String),
 }
@@ -47,6 +49,7 @@ impl From<RunError> for JobError {
         match err {
             RunError::Job(err) => err,
             RunError::TooBig => JobError::Failed("the file got too big".to_owned()),
+            RunError::TimedOut => JobError::Failed("ffmpeg timed out".to_owned()),
             RunError::Ffmpeg(message) => JobError::Failed(message),
         }
     }
@@ -182,7 +185,7 @@ pub(super) fn has_vaapi_encoder(program: &Path, context: &JobContext) -> Result<
         .stdout(Stdio::null());
     let result = Running::start(command)?.finish(context, || {
         if started.elapsed() > PROBE_TIMEOUT {
-            return Err(RunError::TooBig);
+            return Err(RunError::TimedOut);
         }
         Ok(())
     });

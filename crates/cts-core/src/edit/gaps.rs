@@ -1,13 +1,11 @@
 //! "Delete gap" and "Close all gaps" (ADR 0005, section 6).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use super::place::{
-    check_unlocked, covered, link_members, refused, sequence_of_track, tidy, track_name,
-};
+use super::tools::{check_unlocked, covered, refused, sequence_of_track, tidy, track_name};
 use super::{EditError, Notice, Outcome};
-use crate::id::{ClipId, TrackId};
-use crate::model::{ClipContent, Project, Sequence};
+use crate::id::{ClipId, LinkId, TrackId};
+use crate::model::{Project, Sequence};
 use crate::time::{Time, TimeRange};
 
 pub(super) fn close_gap(
@@ -20,8 +18,9 @@ pub(super) fn close_gap(
     let Some(gap) = sequence.gaps(track).into_iter().find(|g| g.contains(at)) else {
         return refused("There is no gap there");
     };
+    let layout = Layout::new(sequence);
     let mut outcome = Outcome::default();
-    if let Some(blocked) = close(sequence, track, gap)? {
+    if let Some(blocked) = close(sequence, &layout, track, gap)? {
         let in_the_way = track_name(sequence, blocked.by);
         let text = if blocked.left == gap.duration()? {
             format!("Gap not closed: {in_the_way} is in the way")
@@ -39,19 +38,18 @@ pub(super) fn close_gap(
 pub(super) fn close_all_gaps(project: &mut Project, track: TrackId) -> Result<Outcome, EditError> {
     let sequence = sequence_of_track(project, track)?;
     check_unlocked(sequence, track)?;
-    // Closing only moves clips to the left, so their order on the track stays.
-    let order: Vec<ClipId> = sequence.clips_on(track).iter().map(|c| c.id).collect();
+    let layout = Layout::new(sequence);
     let mut cursor = Time::ZERO;
     let mut unfinished = 0;
     let mut in_the_way = BTreeSet::new();
-    for id in order {
+    for &id in layout.on(track) {
         let start = sequence.clips[&id].start;
         if start > cursor {
             let gap = TimeRange {
                 start: cursor,
                 end: start,
             };
-            if let Some(blocked) = close(sequence, track, gap)? {
+            if let Some(blocked) = close(sequence, &layout, track, gap)? {
                 unfinished += 1;
                 in_the_way.insert(track_name(sequence, blocked.by));
             }
@@ -81,20 +79,66 @@ struct Blocked {
     by: TrackId,
 }
 
+/// Which clips each track holds, in time order, and which belong together. Closing gaps only moves clips to
+/// the left and never past one that stays, and keeps the links, so this holds for a whole command.
+struct Layout {
+    tracks: BTreeMap<TrackId, Vec<ClipId>>,
+    links: BTreeMap<LinkId, Vec<ClipId>>,
+}
+
+impl Layout {
+    fn new(sequence: &Sequence) -> Layout {
+        let mut tracks: BTreeMap<TrackId, Vec<ClipId>> = BTreeMap::new();
+        let mut links: BTreeMap<LinkId, Vec<ClipId>> = BTreeMap::new();
+        for clip in sequence.clips.values() {
+            tracks.entry(clip.track).or_default().push(clip.id);
+            if let Some(link) = clip.link {
+                links.entry(link).or_default().push(clip.id);
+            }
+        }
+        for clips in tracks.values_mut() {
+            clips.sort_by_key(|id| (sequence.clips[id].start, *id));
+        }
+        Layout { tracks, links }
+    }
+
+    fn on(&self, track: TrackId) -> &[ClipId] {
+        self.tracks.get(&track).map_or(&[], Vec::as_slice)
+    }
+}
+
 /// Moves everything on `track` after `gap`, with its link partners, as far left as fits.
 fn close(
     sequence: &mut Sequence,
+    layout: &Layout,
     track: TrackId,
     gap: TimeRange,
 ) -> Result<Option<Blocked>, EditError> {
     let mut moved = BTreeSet::new();
-    for clip in sequence.clips_on(track) {
+    for id in layout.on(track) {
+        let clip = &sequence.clips[id];
         if clip.start >= gap.end {
-            moved.extend(link_members(sequence, clip.id)?);
+            moved.insert(*id);
+            if let Some(link) = clip.link {
+                moved.extend(&layout.links[&link]);
+            }
         }
     }
     if moved.is_empty() {
         return Ok(None);
+    }
+
+    // How early each moved clip could start: where the last clip that stays before it ends.
+    let mut floors = BTreeMap::new();
+    for clips in layout.tracks.values() {
+        let mut floor = Time::ZERO;
+        for id in clips {
+            if moved.contains(id) {
+                floors.insert(*id, floor);
+            } else {
+                floor = floor.max(covered(&sequence.clips[id])?.end);
+            }
+        }
     }
 
     let length = gap.duration()?;
@@ -104,14 +148,8 @@ fn close(
     for id in &moved {
         let clip = &sequence.clips[id];
         check_unlocked(sequence, clip.track)?;
-        has_video |= !matches!(clip.content, ClipContent::Audio { .. });
-        let mut floor = Time::ZERO;
-        for other in sequence.clips_on(clip.track) {
-            if !moved.contains(&other.id) && other.start < clip.start {
-                floor = floor.max(covered(other)?.end);
-            }
-        }
-        let room = clip.start.checked_sub(floor)?.max(Time::ZERO);
+        has_video |= !clip.content.is_audio();
+        let room = clip.start.checked_sub(floors[id])?.max(Time::ZERO);
         if room < shift {
             shift = room;
             obstacle = Some(clip.track);

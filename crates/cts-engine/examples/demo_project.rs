@@ -13,10 +13,8 @@ use std::process::ExitCode;
 
 use cts_core::file::{PROJECT_FILE, ProjectFolder, plan_media_name, save_bytes};
 use cts_core::id::{ClipId, LinkId, MediaId, RandomIds, SequenceId, TrackId};
-use cts_core::model::{
-    Clip, ClipContent, Fades, MediaKind, MediaSource, Mix, Project, Sequence, SequenceSettings,
-    Speed, Timing, Track,
-};
+use cts_core::model::{Clip, MediaKind, MediaSource, Project, Sequence, SequenceSettings, Track};
+use cts_core::test_support;
 use cts_core::time::{FrameRate, Time};
 use cts_engine::jobs::{Imported, Job, JobEventKind, JobResult, JobRunner};
 
@@ -81,15 +79,14 @@ fn run(folder: &Path, clip: &Path) -> Result<PathBuf> {
     project.media.insert(
         media,
         MediaSource {
-            id: media,
             name: clip
                 .file_name()
                 .map_or_else(|| "clip".into(), |n| n.to_string_lossy().into_owned()),
             path,
             imported_from: clip.to_str().map(str::to_owned),
             fingerprint: imported.fingerprint,
-            kind: imported.kind,
             probe: imported.probe,
+            ..test_support::media(media, imported.kind)
         },
     );
     project.sequences.insert(sequence.id, sequence);
@@ -161,39 +158,16 @@ fn build_sequence(imported: &Imported, media: MediaId, ids: &mut RandomIds) -> R
         let mut add = |track, content| {
             let id = ClipId::generate(ids);
             let clip = Clip {
-                id,
-                track,
-                start,
-                duration: end.checked_sub(start)?,
                 link,
-                content,
-                timing: Timing::Play {
-                    source_in,
-                    speed: Speed::default(),
-                    repeat: None,
-                },
-                fades: Fades::default(),
-                effects: Vec::new(),
+                timing: test_support::play(source_in),
+                ..test_support::clip(id, track, start, end.checked_sub(start)?, content)
             };
             clips.insert(id, clip);
             Result::Ok(())
         };
-        add(
-            video_track,
-            ClipContent::Visual {
-                media,
-                look: Default::default(),
-            },
-        )?;
+        add(video_track, test_support::visual(media))?;
         if link.is_some() {
-            add(
-                audio_track,
-                ClipContent::Audio {
-                    media,
-                    stream: 0,
-                    mix: Mix::default(),
-                },
-            )?;
+            add(audio_track, test_support::audio(media))?;
         }
     }
 
@@ -201,11 +175,8 @@ fn build_sequence(imported: &Imported, media: MediaId, ids: &mut RandomIds) -> R
         id: SequenceId::generate(ids),
         name: "Sequence 1".to_owned(),
         settings: SequenceSettings {
-            width,
-            height,
             frame_rate: rate,
-            sample_rate: 48_000,
-            background: Default::default(),
+            ..test_support::settings(width, height)
         },
         video_tracks: vec![Track::new(video_track)],
         audio_tracks: vec![Track::new(audio_track)],

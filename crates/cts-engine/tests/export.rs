@@ -15,10 +15,8 @@ use std::time::{Duration, Instant};
 
 use async_channel::Receiver;
 use cts_core::id::{ClipId, MediaId, SequenceId, TrackId};
-use cts_core::model::{
-    Clip, ClipContent, Color, Fades, Fingerprint, Look, MediaKind, MediaSource, Mix, Probe,
-    Project, QuickHash, RelPath, Sequence, SequenceSettings, Speed, Timing, Track,
-};
+use cts_core::model::{Clip, ClipContent, MediaKind, MediaSource, Project, Sequence, Track};
+use cts_core::test_support;
 use cts_core::time::{FrameRate, Time};
 use cts_engine::export::{
     ExportOptions, ExportRefusal, ExportRequest, Preset, export_job, export_job_with,
@@ -26,6 +24,7 @@ use cts_engine::export::{
 use cts_engine::jobs::{HeavyOutput, Job, JobEvent, JobEventKind, JobId, JobResult, JobRunner};
 use cts_engine::render::{Decoders, render_frame};
 use cts_engine::timeline::Timeline;
+use gen_fixtures::words;
 
 const PATIENCE: Duration = Duration::from_secs(120);
 
@@ -55,13 +54,7 @@ impl Builder {
         let sequence = Sequence {
             id: SequenceId::from_u64(1),
             name: String::new(),
-            settings: SequenceSettings {
-                width,
-                height,
-                frame_rate: FrameRate::from_integer(30).unwrap(),
-                sample_rate: 48_000,
-                background: Color::default(),
-            },
+            settings: test_support::settings(width, height),
             video_tracks: vec![Track::new(TrackId::from_u64(1))],
             audio_tracks: vec![Track::new(TrackId::from_u64(2))],
             clips: BTreeMap::new(),
@@ -81,16 +74,8 @@ impl Builder {
     fn media(mut self, kind: MediaKind, path: &Path) -> Builder {
         let id = MediaId::from_u64(self.project.media.len() as u64 + 1);
         let source = MediaSource {
-            id,
             name: path.file_name().unwrap().to_string_lossy().into_owned(),
-            path: RelPath::new(format!("media/{id}")),
-            imported_from: None,
-            fingerprint: Fingerprint {
-                size: 0,
-                quick_hash: QuickHash::from_bytes([0; 32]),
-            },
-            kind,
-            probe: Probe::default(),
+            ..test_support::media(id, kind)
         };
         self.project.media.insert(id, source);
         self.paths.insert(id, path.to_owned());
@@ -100,37 +85,19 @@ impl Builder {
     fn clip(mut self, on: On, media: u64, start: i64, length: i64, source_in: i64) -> Builder {
         let media = MediaId::from_u64(media);
         let (track, content) = match on {
-            On::Video => (
-                1,
-                ClipContent::Visual {
-                    media,
-                    look: Look::default(),
-                },
-            ),
-            On::Audio => (
-                2,
-                ClipContent::Audio {
-                    media,
-                    stream: 0,
-                    mix: Mix::default(),
-                },
-            ),
+            On::Video => (1, test_support::visual(media)),
+            On::Audio => (2, test_support::audio(media)),
         };
         let sequence = self.sequence();
         let clip = Clip {
-            id: ClipId::from_u64(sequence.clips.len() as u64 + 1),
-            track: TrackId::from_u64(track),
-            start: frame_time(start),
-            duration: frame_time(length),
-            link: None,
-            content,
-            timing: Timing::Play {
-                source_in: frame_time(source_in),
-                speed: Speed::default(),
-                repeat: None,
-            },
-            fades: Fades::default(),
-            effects: Vec::new(),
+            timing: test_support::play(frame_time(source_in)),
+            ..test_support::clip(
+                ClipId::from_u64(sequence.clips.len() as u64 + 1),
+                TrackId::from_u64(track),
+                frame_time(start),
+                frame_time(length),
+                content,
+            )
         };
         sequence.clips.insert(clip.id, clip);
         self
@@ -180,11 +147,6 @@ fn cut_and_gapped() -> Timeline {
         .clip(On::Video, 1, 45, 12, 3)
         .clip(On::Audio, 1, 0, 20, 7)
         .build()
-}
-
-/// `ffmpeg` arguments in one text, separated by spaces.
-fn words(text: &str) -> Vec<&str> {
-    text.split_whitespace().collect()
 }
 
 /// Noise is hard to compress, so size limits bite.

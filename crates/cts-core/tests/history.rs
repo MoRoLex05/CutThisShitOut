@@ -7,11 +7,10 @@ use cts_core::editor::{CHANGED_OUTSIDE, Editor};
 use cts_core::history::{Change, ChangeSet};
 use cts_core::id::{ClipId, MediaId, SequenceId, SequentialIds, TrackId, TransitionId};
 use cts_core::model::{
-    Clip, ClipContent, Color, Fades, Fingerprint, Look, MediaKind, MediaSource, Probe, Project,
-    QuickHash, RelPath, Sequence, SequenceSettings, Speed, TextSpec, Timing, Track, Transition,
-    TransitionKind,
+    Clip, MediaKind, MediaSource, Project, RelPath, Sequence, Track, Transition, TransitionKind,
 };
-use cts_core::time::{FrameRate, Time};
+use cts_core::test_support;
+use cts_core::time::Time;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 
@@ -21,16 +20,9 @@ fn secs(seconds: i64) -> Time {
 
 fn image(id: u64) -> MediaSource {
     MediaSource {
-        id: MediaId::from_u64(id),
         name: format!("{id}.png"),
         path: RelPath::new(format!("media/{id}.png")),
-        imported_from: None,
-        fingerprint: Fingerprint {
-            size: id,
-            quick_hash: QuickHash::from_bytes([1; 32]),
-        },
-        kind: MediaKind::Image,
-        probe: Probe::default(),
+        ..test_support::media(MediaId::from_u64(id), MediaKind::Image)
     }
 }
 
@@ -38,13 +30,7 @@ fn sequence(id: u64) -> Sequence {
     Sequence {
         id: SequenceId::from_u64(id),
         name: "Main".to_owned(),
-        settings: SequenceSettings {
-            width: 1920,
-            height: 1080,
-            frame_rate: FrameRate::from_integer(30).unwrap(),
-            sample_rate: 48000,
-            background: Color::default(),
-        },
+        settings: test_support::settings(1920, 1080),
         video_tracks: vec![Track::new(TrackId::from_u64(id * 100))],
         audio_tracks: vec![],
         clips: BTreeMap::new(),
@@ -53,26 +39,13 @@ fn sequence(id: u64) -> Sequence {
 }
 
 fn text_clip(id: u64, track: TrackId, start: i64) -> Clip {
-    Clip {
-        id: ClipId::from_u64(id),
+    test_support::clip(
+        ClipId::from_u64(id),
         track,
-        start: secs(start),
-        duration: secs(1),
-        link: None,
-        content: ClipContent::Text {
-            text: TextSpec {
-                content: "hi".to_owned(),
-            },
-            look: Look::default(),
-        },
-        timing: Timing::Play {
-            source_in: Time::ZERO,
-            speed: Speed::default(),
-            repeat: None,
-        },
-        fades: Fades::default(),
-        effects: Vec::new(),
-    }
+        secs(start),
+        secs(1),
+        test_support::text("hi"),
+    )
 }
 
 /// Makes one random change of any kind. The result need not be valid: change sets don't care.

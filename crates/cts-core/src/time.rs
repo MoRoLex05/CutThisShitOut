@@ -697,6 +697,11 @@ impl FrameRate {
         self.0
     }
 
+    /// For display and estimates only; exact maths stays in rationals.
+    pub fn as_f64(self) -> f64 {
+        *self.0.numer() as f64 / *self.0.denom() as f64
+    }
+
     /// True if every frame starts exactly on a tick, so [`Time::from_frame`] never rounds. True for every
     /// frame rate listed in ADR 0005.
     pub fn has_exact_frame_times(self) -> bool {
@@ -979,5 +984,12 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn frame_rate_as_f64_for_display() {
+        assert_eq!(FrameRate::from_integer(30).unwrap().as_f64(), 30.0);
+        let ntsc = FrameRate::from_fraction(30000, 1001).unwrap().as_f64();
+        assert!((ntsc - 30000.0 / 1001.0).abs() < 1e-12, "{ntsc}");
     }
 }

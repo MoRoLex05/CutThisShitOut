@@ -10,7 +10,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use cts_core::file::*;
 use cts_core::id::{MediaId, SequentialIds};
-use cts_core::model::{Fingerprint, MediaKind, MediaSource, Probe, Project, RelPath};
+use cts_core::model::{Fingerprint, MediaKind, MediaSource, Project, RelPath};
+use cts_core::test_support;
 use cts_core::time::Time;
 
 const EXAMPLE: &str = include_str!("fixtures/adr0004-example.ctso.json");
@@ -65,13 +66,10 @@ fn names_in(folder: &Path) -> Vec<String> {
 
 fn media(ids: &mut SequentialIds, path: &str, fingerprint: Fingerprint) -> MediaSource {
     MediaSource {
-        id: MediaId::generate(ids),
         name: path.to_owned(),
         path: RelPath::new(path),
-        imported_from: None,
         fingerprint,
-        kind: MediaKind::Video,
-        probe: Probe::default(),
+        ..test_support::media(MediaId::generate(ids), MediaKind::Video)
     }
 }
 

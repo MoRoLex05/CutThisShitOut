@@ -36,13 +36,7 @@ pub type ClockFactory = Arc<
 /// The real sound device.
 pub fn audio_clock() -> ClockFactory {
     Arc::new(|on_event| {
-        let empty = Timeline {
-            project: Arc::new(Project::new("")),
-            revision: 0,
-            media_paths: Arc::default(),
-            cache_dir: None,
-        };
-        AudioEngine::new(Box::new(CpalOutput::new()), empty, on_event)
+        AudioEngine::new(Box::new(CpalOutput::new()), Timeline::empty(), on_event)
             .map(|engine| Box::new(engine) as Box<dyn MasterClock>)
             .map_err(|err| err.to_string())
     })
@@ -275,18 +269,12 @@ impl AppState {
 
     /// The timeline. `None` before the first clip was added.
     pub fn sequence(&self) -> Option<&Sequence> {
-        self.content()?.sequences.values().next()
+        self.content()?.sequence()
     }
 
     /// Where the last clip ends.
     pub fn end(&self) -> Time {
-        let ends = self.sequence().into_iter().flat_map(|sequence| {
-            sequence
-                .clips
-                .values()
-                .map(|clip| clip.start.ticks().saturating_add(clip.duration.ticks()))
-        });
-        Time::from_ticks(ends.max().unwrap_or(0))
+        self.sequence().map_or(Time::ZERO, Sequence::end)
     }
 
     /// Where the playhead is right now, also during playback.

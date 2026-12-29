@@ -2,12 +2,12 @@
 
 use std::collections::BTreeMap;
 
-use super::place::{check_unlocked, clamp_fades, clear_range, covered, link_members, tidy};
+use super::tools::{
+    Reshape, check_unlocked, clear_range, covered, link_members, reshaped, sequence_of_clip, tidy,
+};
 use super::{EditError, Outcome};
 use crate::id::{ClipId, IdGen, MediaId};
-use crate::model::{
-    Clip, ClipContent, MediaKind, MediaSource, Project, Sequence, Timing, Transition,
-};
+use crate::model::{Clip, MediaKind, MediaSource, Project, Sequence, Timing, Transition};
 use crate::snap::{frame_down, frame_up, nearest_frame, whole_frames};
 use crate::time::{Time, TimeRange};
 use crate::validate::source_length;
@@ -22,7 +22,7 @@ pub(crate) struct Landing {
 }
 
 /// Where the group of `clip` lands when `clip` is moved to `start`: on the frame grid, no member before 0 or
-/// beyond the largest time.
+/// beyond the largest time. Moving `clip` to where it lands gives the same landing again.
 pub(crate) fn landing(
     sequence: &Sequence,
     clip: ClipId,
@@ -39,7 +39,7 @@ pub(crate) fn landing(
     let reference = &sequence.clips[&reference];
     let start = start.max(Time::ZERO);
     // Sound may lie between two frames. Dropping it where it was must not shift it.
-    if start == moved.start && !is_picture(reference) {
+    if start == moved.start && reference.content.is_audio() {
         return Ok(result);
     }
     let first = result.members.iter().map(|id| sequence.clips[id].start);
@@ -53,13 +53,20 @@ pub(crate) fn landing(
         room = room.min(Time::MAX.checked_sub(covered(&sequence.clips[id])?.end)?);
     }
     let mut highest = reference.start.checked_add(room)?;
-    if is_picture(reference) {
+    if !reference.content.is_audio() {
         lowest = frame_up(lowest, rate);
         highest = frame_down(highest, rate);
     }
     let wanted = start.checked_sub(moved.start)?.ticks();
     let wanted = Time::from_ticks(reference.start.ticks().saturating_add(wanted));
-    let landed = nearest_frame(wanted, rate).min(highest).max(lowest);
+    // For sound, `lowest` and `highest` can lie between two frames. Whoever asks for exactly that place, as
+    // `snap_move` does, must get it: landing twice is the same as landing once.
+    let landed = if wanted <= lowest || wanted >= highest {
+        wanted
+    } else {
+        nearest_frame(wanted, rate)
+    };
+    let landed = landed.min(highest).max(lowest);
     result.shift = landed.checked_sub(reference.start)?;
     Ok(result)
 }
@@ -70,7 +77,7 @@ pub(super) fn move_clip(
     clip: ClipId,
     start: Time,
 ) -> Result<Outcome, EditError> {
-    let (sequence, media) = sequence_and_media(project, clip)?;
+    let (sequence, media) = sequence_of_clip(project, clip)?;
     let Landing {
         members,
         reference,
@@ -88,10 +95,8 @@ pub(super) fn move_clip(
         let mut new = clip.clone();
         if stretch != Time::ZERO {
             let old = covered(clip)?;
-            new = with_edges(
-                clip,
-                TimeRange::new(old.start, old.end.checked_add(stretch)?)?,
-            )?;
+            let range = TimeRange::new(old.start, old.end.checked_add(stretch)?)?;
+            new = reshaped(clip, range, Reshape::Stretch)?;
         }
         new.start = new.start.checked_add(shift)?;
         moved.push(new);
@@ -131,7 +136,7 @@ fn stretch(
     shift: Time,
 ) -> Result<Time, EditError> {
     let reference = &sequence.clips[&reference];
-    if !is_picture(reference) {
+    if reference.content.is_audio() {
         return Ok(Time::ZERO);
     }
     let rate = sequence.settings.frame_rate;
@@ -157,33 +162,14 @@ fn stretch(
 /// The clip that decides how a link group sits on the frame grid: `clip` itself if it is a picture, otherwise
 /// a picture linked to it, otherwise `clip`.
 pub(super) fn reference_clip(sequence: &Sequence, members: &[ClipId], clip: ClipId) -> ClipId {
-    let picture = |id: &ClipId| sequence.clips.get(id).is_some_and(is_picture);
+    let picture = |id: &ClipId| {
+        let found = sequence.clips.get(id);
+        found.is_some_and(|c| !c.content.is_audio())
+    };
     if picture(&clip) {
         return clip;
     }
     members.iter().copied().find(picture).unwrap_or(clip)
-}
-
-pub(super) fn is_picture(clip: &Clip) -> bool {
-    !matches!(clip.content, ClipContent::Audio { .. })
-}
-
-/// The clip with its edges at `range` and the picture where it was. Unlike a cut, this keeps the fades.
-pub(super) fn with_edges(clip: &Clip, range: TimeRange) -> Result<Clip, EditError> {
-    let mut new = clip.clone();
-    // Within the source limits this always works. A still pulled out for days can run out of source times, but
-    // they mean nothing there, so it keeps its timing.
-    if let Some(timing) = clip.timing_for_range(range) {
-        new.timing = timing;
-    }
-    new.start = range.start;
-    new.duration = range.duration()?;
-    // Stills and text have no source start to respect.
-    if let Timing::Play { source_in, .. } = &mut new.timing {
-        *source_in = (*source_in).max(Time::ZERO);
-    }
-    clamp_fades(&mut new);
-    Ok(new)
 }
 
 /// The widest range the clip can cover with its source, and at least what it covers now.
@@ -191,14 +177,13 @@ pub(super) fn source_limits(
     media: &BTreeMap<MediaId, MediaSource>,
     clip: &Clip,
 ) -> Result<TimeRange, EditError> {
-    let length = match clip.content {
-        ClipContent::Visual { media: m, .. } | ClipContent::Audio { media: m, .. } => media
-            .get(&m)
-            .filter(|m| m.kind != MediaKind::Image)
-            // An unknown length still has a start.
-            .map(|m| source_length(m).unwrap_or(Time::MAX)),
-        ClipContent::Text { .. } => None,
-    };
+    let length = clip
+        .content
+        .media()
+        .and_then(|m| media.get(&m))
+        .filter(|m| m.kind != MediaKind::Image)
+        // An unknown length still has a start.
+        .map(|m| source_length(m).unwrap_or(Time::MAX));
     let now = covered(clip)?;
     let mut limits = clip.source_trim_limits(length);
     let reads_past_end = limits.latest_end.is_some_and(|end| end < now.end)
@@ -221,17 +206,4 @@ pub(super) fn source_limits(
         start: limits.earliest_start.unwrap_or(Time::MIN).min(now.start),
         end: limits.latest_end.unwrap_or(Time::MAX).max(now.end),
     })
-}
-
-/// The sequence that holds `clip`, and the media list.
-pub(super) fn sequence_and_media(
-    project: &mut Project,
-    clip: ClipId,
-) -> Result<(&mut Sequence, &BTreeMap<MediaId, MediaSource>), EditError> {
-    let sequence = project
-        .sequences
-        .values_mut()
-        .find(|s| s.clips.contains_key(&clip))
-        .ok_or(EditError::ClipNotFound(clip))?;
-    Ok((sequence, &project.media))
 }

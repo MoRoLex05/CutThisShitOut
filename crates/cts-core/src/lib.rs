@@ -11,5 +11,7 @@ pub mod id;
 pub mod model;
 pub mod query;
 pub mod snap;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 pub mod time;
 pub mod validate;

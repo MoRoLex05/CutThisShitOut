@@ -1,7 +1,6 @@
 //! Keeps the timeline widget in step with the state. The playhead only while it stands still.
 
 use std::cell::Cell;
-use std::sync::Arc;
 
 use cts_core::model::Project;
 
@@ -13,7 +12,7 @@ pub fn install(app: &App, ui: &Ui) {
     let timeline = ui.timeline.clone();
     app.subscribe(&[UiUpdate::Project], move |app| {
         let project = app.with_state(|s| s.content_arc());
-        timeline.set_project(project.unwrap_or_else(|| Arc::new(Project::new(""))));
+        timeline.set_project(project.as_deref().unwrap_or(&Project::new("")));
     });
 
     let timeline = ui.timeline.clone();

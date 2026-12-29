@@ -20,29 +20,19 @@ use crate::app::{App, AppAction, AppState, NoticeArea, NoticeLevel, Phase, UiUpd
 use crate::panels::toolbar;
 use crate::window::Ui;
 
-fn is_audio(clip: &Clip) -> bool {
-    matches!(clip.content, ClipContent::Audio { .. })
-}
-
-/// The clip and its link partners.
-fn link_members(sequence: &Sequence, clip: &Clip) -> Vec<ClipId> {
-    clip.link
-        .map_or_else(|| vec![clip.id], |link| sequence.link_group(link))
-}
-
 /// The selected clips that exist, picture first, then by start: a fixed order for the functions below.
 fn selected<'a>(sequence: &'a Sequence, selection: &HashSet<ClipId>) -> Vec<&'a Clip> {
     let mut clips: Vec<&Clip> = selection
         .iter()
         .filter_map(|id| sequence.clips.get(id))
         .collect();
-    clips.sort_by_key(|c| (is_audio(c), c.start, c.id));
+    clips.sort_by_key(|c| (c.content.is_audio(), c.start, c.id));
     clips
 }
 
 /// Strictly inside: a cut at an edge would do nothing.
 fn under(clip: &Clip, at: Time) -> bool {
-    at > clip.start && at.ticks() < clip.start.ticks().saturating_add(clip.duration.ticks())
+    at > clip.start && at < clip.end()
 }
 
 /// What "Split at playhead" cuts: the selected clip under the playhead, else the clip under it (top video track
@@ -87,7 +77,7 @@ fn detach_command(sequence: &Sequence, selection: &HashSet<ClipId>) -> Option<Co
     let mut done = HashSet::new();
     let mut commands = Vec::new();
     for clip in selected(sequence, selection) {
-        let members = link_members(sequence, clip);
+        let members = sequence.link_members(clip);
         if members.len() > 1 && !done.contains(&clip.id) {
             done.extend(members);
             commands.push(Command::DetachAudio { clip: clip.id });
@@ -104,13 +94,14 @@ pub(crate) fn mute_command(
     // The audio clips that are meant: the clip itself, or the audio linked to a picture.
     let mut targets: Vec<ClipId> = Vec::new();
     for clip in selected(sequence, selection) {
-        let ids = if is_audio(clip) {
+        let ids = if clip.content.is_audio() {
             vec![clip.id]
         } else {
-            link_members(sequence, clip)
+            sequence.link_members(clip)
         };
         for id in ids {
-            if sequence.clips.get(&id).is_some_and(is_audio) && !targets.contains(&id) {
+            let found = sequence.clips.get(&id);
+            if found.is_some_and(|c| c.content.is_audio()) && !targets.contains(&id) {
                 targets.push(id);
             }
         }
@@ -265,7 +256,7 @@ mod tests {
     #[test]
     fn split_takes_the_selected_clip_under_the_playhead_else_the_one_under_it() {
         let project = sample_project(3);
-        let sequence = project.sequences.values().next().unwrap();
+        let sequence = project.sequence().unwrap();
         let split = |sel: &[u64], at| split_target(sequence, &set(sel), at);
         assert_eq!(split(&[], seconds(1)), Some(id(1)), "picture first");
         assert_eq!(split(&[2], seconds(1)), Some(id(2)));
@@ -277,7 +268,7 @@ mod tests {
     #[test]
     fn mute_toggles_the_sound_of_the_selection() {
         let project = sample_project(3);
-        let sequence = project.sequences.values().next().unwrap();
+        let sequence = project.sequence().unwrap();
         let mute = |sel: &[u64]| mute_command(sequence, &set(sel));
         let one = |clip, muted| {
             Some((

@@ -19,3 +19,15 @@ pub struct Timeline {
     /// put there when missing. `None`: without a cache.
     pub cache_dir: Option<PathBuf>,
 }
+
+impl Timeline {
+    /// An empty project, no media and no cache: what the engine has before the app gives it a project.
+    pub fn empty() -> Timeline {
+        Timeline {
+            project: Arc::new(Project::new("")),
+            revision: 0,
+            media_paths: Arc::default(),
+            cache_dir: None,
+        }
+    }
+}

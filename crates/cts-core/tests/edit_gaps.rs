@@ -12,7 +12,7 @@ mod edit_support;
 
 use cts_core::edit::Command;
 use cts_core::id::TrackId;
-use cts_core::model::{Clip, Speed, Timing};
+use cts_core::model::{Clip, Speed, Timing, Track};
 use cts_core::time::{Rational, Time};
 use edit_support::*;
 
@@ -215,6 +215,81 @@ fn close_all_gaps_on_a_packed_track_makes_no_undo_step() {
     let mut editor = editor(vec![vclip(1, 0, 30, 0), vclip(2, 30, 30, 0)]);
     run(&mut editor, close_all(V1));
     assert!(!editor.can_undo());
+}
+
+const A2: TrackId = TrackId::from_u64(0x1003);
+
+/// Twelve clips on V1 with a gap before all but the first, every other one with linked audio on A1. Two clips
+/// on A1 are in the way of later pairs. A2 is locked; it holds the audio of the first clip, which never moves.
+fn many_gaps() -> cts_core::editor::Editor {
+    let mut clips = Vec::new();
+    for i in 0..12 {
+        let (id, start) = (10 * (i as u64 + 1), 60 * i);
+        if i == 0 {
+            let [video, mut audio] = pair(id, start, 30, 0);
+            audio.track = A2;
+            clips.extend([video, audio]);
+        } else if i % 2 == 0 {
+            clips.extend(pair(id, start, 30, 0));
+        } else {
+            clips.push(vclip(id, start, 30, 0));
+        }
+    }
+    clips.push(aclip(1, 190, 20, 0));
+    clips.push(aclip(2, 430, 20, 0));
+    let mut unrelated = aclip(3, 300, 20, 0);
+    unrelated.track = A2;
+    clips.push(unrelated);
+
+    let mut project = project(clips);
+    let sequence = project.sequences.get_mut(&SEQ).unwrap();
+    let mut locked = Track::new(A2);
+    locked.locked = true;
+    sequence.audio_tracks.push(locked);
+    project.validate().expect("the fixture must be valid");
+    cts_core::editor::Editor::new(project, Box::new(cts_core::id::SequentialIds::new()))
+}
+
+#[test]
+fn close_all_gaps_gives_what_closing_them_one_by_one_gives() {
+    let mut at_once = many_gaps();
+    let notice = run(&mut at_once, close_all(V1)).notice.expect("a notice");
+    assert!(notice.text.contains("A1"), "{}", notice.text);
+
+    let mut one_by_one = many_gaps();
+    let order: Vec<_> = sequence(&one_by_one)
+        .clips_on(V1)
+        .iter()
+        .map(|c| c.id)
+        .collect();
+    let mut end = Time::ZERO;
+    let mut closed = 0;
+    for id in order {
+        if sequence(&one_by_one).clips[&id].start > end {
+            run(&mut one_by_one, Command::CloseGap { track: V1, at: end });
+            closed += 1;
+        }
+        let clip = &sequence(&one_by_one).clips[&id];
+        end = clip.start.checked_add(clip.duration).unwrap();
+    }
+    assert_eq!(closed, 11);
+    assert_eq!(at_once.project(), one_by_one.project());
+}
+
+#[test]
+fn close_all_gaps_is_refused_when_a_partner_that_has_to_move_is_locked() {
+    let mut clips = vec![vclip(1, 30, 30, 0)];
+    let [video, mut audio] = pair(3, 90, 30, 0);
+    audio.track = A2;
+    clips.extend([video, audio]);
+    let mut project = project(clips);
+    let sequence = project.sequences.get_mut(&SEQ).unwrap();
+    let mut locked = Track::new(A2);
+    locked.locked = true;
+    sequence.audio_tracks.push(locked);
+    let mut editor =
+        cts_core::editor::Editor::new(project, Box::new(cts_core::id::SequentialIds::new()));
+    refused(&mut editor, close_all(V1));
 }
 
 fn split(clip: u64, at: Time) -> Command {

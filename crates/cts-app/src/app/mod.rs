@@ -64,6 +64,20 @@
 //! - `Import` with `place_at` puts files on the timeline from that time on. There is no track to choose: a
 //!   project has none before its first clip, and `AddToTimeline` uses the first ones.
 //!
+//! # Where the code is
+//!
+//! | File | What |
+//! |---|---|
+//! | `dispatch.rs` | [`dispatch`]: which action goes where; editing, undo and selection |
+//! | `events.rs` | [`AppEvent`], [`handle_event`] and [`handle_job_event`]: which event goes where |
+//! | `lifecycle.rs` | new, open, close, quit, the saver, reload and "keep mine" |
+//! | `playback.rs` | play, seek, drag preview, the clock and what the engine reports |
+//! | `exports.rs` | export jobs |
+//! | `imports.rs`, `media_status.rs` | reading new files; where each media file is, copying and linking |
+//!
+//! A flow is mostly in one file: what starts it and what comes back from the background. A few short starters are
+//! still in the `match` in `dispatch.rs`.
+//!
 //! # Tests
 //!
 //! `testing::recorder()` is an [`App`] that only writes down what is dispatched.
@@ -73,10 +87,13 @@
 mod action;
 mod dispatch;
 mod events;
+mod exports;
 #[cfg(test)]
 mod flow_tests;
 mod imports;
+mod lifecycle;
 mod media_status;
+mod playback;
 mod state;
 #[cfg(test)]
 pub mod testing;

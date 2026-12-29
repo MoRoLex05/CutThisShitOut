@@ -12,6 +12,7 @@ mod edit_support;
 use cts_core::edit::Command;
 use cts_core::id::MediaId;
 use cts_core::model::{Color, MediaKind, SequenceSettings};
+use cts_core::test_support;
 use cts_core::time::{FrameRate, Time};
 use edit_support::*;
 
@@ -76,11 +77,9 @@ fn added_clips_from_a_source_of_uneven_length_end_on_the_grid_within_the_source(
 
 fn settings(frame_rate: FrameRate) -> SequenceSettings {
     SequenceSettings {
-        width: 1080,
-        height: 1080,
         frame_rate,
-        sample_rate: 48000,
         background: Color { r: 1, g: 2, b: 3 },
+        ..test_support::settings(1080, 1080)
     }
 }
 
