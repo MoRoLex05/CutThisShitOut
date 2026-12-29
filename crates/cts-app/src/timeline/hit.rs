@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use cts_core::edit::Edge;
 use cts_core::id::{ClipId, MediaId, TrackId};
-use cts_core::model::{ClipContent, Project, Sequence};
+use cts_core::model::{Clip, ClipContent, MediaKind, MediaSource, Project, Sequence};
 use cts_core::time::{FrameRate, Time, TimeRange};
 
 /// Width of the track headers; time starts to their right.
@@ -93,13 +93,50 @@ pub fn clamp_zoom(zoom: f64) -> f64 {
 /// One clip as the widget needs it.
 #[derive(Clone, Debug)]
 pub struct ClipSpan {
-    pub id: ClipId,
-    pub start: Time,
-    pub end: Time,
-    pub media: Option<MediaId>,
+    /// For the pictures and the waveform: which part of the source plays where.
+    pub clip: Clip,
     pub name: Arc<str>,
-    pub linked: bool,
-    pub muted: bool,
+    /// A still or an animation: one picture for the whole file.
+    pub still: bool,
+    /// Width by height of the upright picture.
+    pub aspect: f64,
+}
+
+impl ClipSpan {
+    pub fn id(&self) -> ClipId {
+        self.clip.id
+    }
+
+    pub fn start(&self) -> Time {
+        self.clip.start
+    }
+
+    pub fn end(&self) -> Time {
+        self.clip.end()
+    }
+
+    pub fn media(&self) -> Option<MediaId> {
+        self.clip.content.media()
+    }
+
+    pub fn linked(&self) -> bool {
+        self.clip.link.is_some()
+    }
+
+    pub fn muted(&self) -> bool {
+        matches!(&self.clip.content, ClipContent::Audio { mix, .. } if mix.muted)
+    }
+}
+
+/// Width by height as shown.
+fn aspect(media: &MediaSource) -> f64 {
+    match &media.probe.video {
+        Some(v) if v.width > 0 && v.height > 0 => {
+            let (w, h) = (f64::from(v.width), f64::from(v.height));
+            if v.rotation % 180 == 90 { h / w } else { w / h }
+        }
+        _ => 16.0 / 9.0,
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -118,9 +155,9 @@ pub struct Lane {
 impl Lane {
     /// The clips that touch the pixel range `[x0, x1]`.
     pub fn clips_between(&self, view: &View, x0: f64, x1: f64) -> &[ClipSpan] {
-        let first = self.clips.partition_point(|c| view.time_to_x(c.end) < x0);
+        let first = self.clips.partition_point(|c| view.time_to_x(c.end()) < x0);
         let rest = &self.clips[first..];
-        let count = rest.partition_point(|c| view.time_to_x(c.start) <= x1);
+        let count = rest.partition_point(|c| view.time_to_x(c.start()) <= x1);
         &rest[..count]
     }
 }
@@ -154,26 +191,24 @@ impl Lanes {
             let mut gaps = Vec::new();
             if let (Some(sequence), Some(track)) = (sequence, track) {
                 for clip in sequence.clips_on(track) {
-                    let media = clip.content.media();
-                    let (muted, text) = match &clip.content {
-                        ClipContent::Visual { .. } => (false, None),
-                        ClipContent::Audio { mix, .. } => (mix.muted, None),
-                        ClipContent::Text { text, .. } => (false, Some(&text.content)),
+                    let source = clip.content.media();
+                    let source = source.and_then(|id| project.media.get(&id));
+                    let text = match &clip.content {
+                        ClipContent::Text { text, .. } => Some(&text.content),
+                        ClipContent::Visual { .. } | ClipContent::Audio { .. } => None,
                     };
-                    let name = media
-                        .and_then(|id| project.media.get(&id))
+                    let name = source
                         .map(|m| m.name.as_str())
                         .or(text.map(String::as_str))
                         .unwrap_or("Unknown");
                     clips.push(ClipSpan {
-                        id: clip.id,
-                        start: clip.start,
-                        end: clip.end(),
-                        media,
+                        clip: clip.clone(),
                         // One line only: a text clip may have several.
                         name: name.lines().next().unwrap_or("").into(),
-                        linked: clip.link.is_some(),
-                        muted,
+                        still: source.is_some_and(|m| {
+                            matches!(m.kind, MediaKind::Image | MediaKind::AnimatedImage)
+                        }),
+                        aspect: source.map_or(1.0, aspect),
                     });
                 }
                 gaps = sequence.gaps(track);
@@ -286,7 +321,7 @@ pub fn hit_test(lanes: &Lanes, view: &View, x: f64, y: f64) -> Hit {
     };
 
     let near = lane.clips_between(view, x - EDGE_MIN, x + EDGE_MIN);
-    let span = |c: &ClipSpan| (view.time_to_x(c.start), view.time_to_x(c.end));
+    let span = |c: &ClipSpan| (view.time_to_x(c.start()), view.time_to_x(c.end()));
     let inner = |x0: f64, x1: f64| ((x1 - x0) / 3.0).min(EDGE_INSIDE);
 
     // Inside a clip, that clip wins over a neighbour's outer zone.
@@ -300,12 +335,12 @@ pub fn hit_test(lanes: &Lanes, view: &View, x: f64, y: f64) -> Hit {
                 Edge::Out
             } else {
                 return Hit::ClipBody {
-                    clip: clip.id,
+                    clip: clip.id(),
                     track,
                 };
             };
             return Hit::ClipEdge {
-                clip: clip.id,
+                clip: clip.id(),
                 track,
                 edge,
             };
@@ -319,7 +354,7 @@ pub fn hit_test(lanes: &Lanes, view: &View, x: f64, y: f64) -> Hit {
         let outer = (EDGE_MIN - inner(x0, x1)).max(0.0);
         for (distance, edge) in [(x0 - x, Edge::In), (x - x1, Edge::Out)] {
             if (0.0..=outer).contains(&distance) && best.is_none_or(|b| distance < b.0) {
-                best = Some((distance, clip.id, edge));
+                best = Some((distance, clip.id(), edge));
             }
         }
     }
@@ -425,11 +460,11 @@ mod tests {
         lane.clips = spans
             .iter()
             .enumerate()
-            .map(|(i, &(a, b))| ClipSpan {
-                id: ClipId::from_u64(i as u64 + 1),
-                start: secs(a),
-                end: secs(b),
-                ..template.clone()
+            .map(|(i, &(a, b))| {
+                let mut span = template.clone();
+                span.clip.id = ClipId::from_u64(i as u64 + 1);
+                (span.clip.start, span.clip.duration) = (secs(a), secs(b - a));
+                span
             })
             .collect();
         lane.gaps = Vec::new();
@@ -582,7 +617,7 @@ mod tests {
         };
         let shown = l.lanes[0].clips_between(&v, HEADER_W, 1000.0);
         assert_eq!(shown.len(), 5);
-        assert_eq!(shown[0].start, secs(500));
+        assert_eq!(shown[0].start(), secs(500));
     }
 
     #[test]

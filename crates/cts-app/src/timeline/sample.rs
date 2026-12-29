@@ -1,11 +1,20 @@
 //! Test projects built in code.
 
+use std::sync::Arc;
+
+use cts_core::file::fingerprint;
 use cts_core::id::{ClipId, LinkId, MediaId, SequenceId, TrackId};
 use cts_core::model::{
     Clip, ClipContent, MediaKind, MediaSource, Mix, Project, RelPath, Sequence, Track,
 };
 use cts_core::test_support;
 use cts_core::time::Time;
+use cts_engine::pictures::{Made, Peaks, Pictures, Source, Wanted};
+use gtk::prelude::*;
+use gtk::subclass::prelude::*;
+use gtk::{gdk, glib};
+
+use crate::app::testing::{TestDir, write_wav};
 
 /// `pairs` linked video + audio clips (so `2 * pairs` clips) on V1 and A1. Each is 2 to 4 s long, with a
 /// 1 s gap after every third pair. Every fifth audio clip is muted; the third media item's file is absent.
@@ -76,4 +85,61 @@ pub fn sample_project(pairs: u64) -> Project {
         },
     );
     project
+}
+
+/// Stands in for what the picture service makes: the first 40 s of pictures for each of the three files, and the
+/// peaks of a generated sound.
+pub fn fill_with_pictures(timeline: &super::Timeline) {
+    let (dir, peaks) = generated_peaks();
+    let imp = timeline.imp();
+    let mut store = imp.store.borrow_mut();
+    for media in 1..=3 {
+        let id = MediaId::from_u64(media);
+        for second in 0..40 {
+            let shade = |i: u32| {
+                let stripe = (i % 320 + second * 40) / 40 % 2 * 90;
+                [
+                    (60 * media) as u8,
+                    (stripe + 40) as u8,
+                    (i / 320) as u8,
+                    255,
+                ]
+            };
+            let pixels: Vec<u8> = (0..320 * 180).flat_map(shade).collect();
+            let bytes = glib::Bytes::from_owned(pixels);
+            let format = gdk::MemoryFormat::R8g8b8a8;
+            let texture = gdk::MemoryTexture::new(320, 180, format, &bytes, 320 * 4);
+            store.insert(id, second, texture.upcast());
+        }
+        store.set_peaks(id, Arc::clone(&peaks), true);
+    }
+    drop(store);
+    imp.invalidate();
+    drop(dir);
+}
+
+/// A sound that swells and fades once a second, through the real service.
+fn generated_peaks() -> (TestDir, Arc<Peaks>) {
+    let dir = TestDir::new();
+    let path = dir.path().join("sound.wav");
+    write_wav(&path, 30, 0);
+    let (pictures, events) = Pictures::new(dir.path().join("cards")).unwrap();
+    let source = Source {
+        media: MediaId::from_u64(1),
+        fingerprint: fingerprint(&path).unwrap(),
+        path,
+        cache_dir: dir.path().join("cache"),
+    };
+    pictures.want(vec![Wanted::Waveform(Arc::new(source))]);
+    loop {
+        let event = events.recv_blocking().unwrap();
+        match event.made {
+            Made::Waveform {
+                peaks,
+                complete: true,
+            } => return (dir, peaks),
+            Made::Waveform { .. } => {}
+            other => panic!("{other:?}"),
+        }
+    }
 }

@@ -25,8 +25,8 @@ use async_channel::{Receiver, Sender};
 use cts_core::id::MediaId;
 
 pub use heavy::{HeavyOutput, HeavyWork};
-pub(crate) use light::create_index_folder;
 pub use light::{Imported, index_path};
+pub(crate) use light::{create_cache_folder, save_index};
 
 /// The shortest time between two progress events of one job (at most about 16 per second).
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(60);

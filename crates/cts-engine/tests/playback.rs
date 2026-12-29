@@ -21,6 +21,7 @@ use cts_core::test_support;
 use cts_core::time::{Rational, Time};
 use cts_engine::clock::{ClockReader, MasterClock};
 use cts_engine::jobs::{Job, JobEventKind, JobRunner, index_path};
+use cts_engine::pictures::{Pictures, Source, Wanted};
 use cts_engine::playback::{
     self, EngineCmd, EngineEvent, EngineEvents, EngineHandle, EngineOptions, SystemClock,
 };
@@ -983,6 +984,41 @@ fn measure_dragging() {
     }
 }
 
+/// Plays 300 frames; returns the numbers as text and how many frames weren't shown in time.
+fn play_300(path: &Path, hardware: bool, preview: (u32, u32)) -> (String, u64) {
+    let (engine, events) = start(Box::new(SystemClock::new()), hardware);
+    engine.send(EngineCmd::SetPreviewSize(preview.0, preview.1));
+    engine.send(EngineCmd::SetTimeline(one_video(path, (1920, 1080), 300)));
+    next_frame(&events);
+    let clock = engine.clock();
+    let (started, cpu) = (Instant::now(), cpu_time());
+    engine.send(EngineCmd::Play);
+    let (mut on_time, mut late) = (0, 0);
+    loop {
+        match next(&events) {
+            EngineEvent::Frame { time, .. } => {
+                let gone = time.checked_add(frame_time(1)).unwrap();
+                if clock.position_at(Instant::now()) < gone {
+                    on_time += 1;
+                } else {
+                    late += 1;
+                }
+            }
+            EngineEvent::Ended => break,
+            _ => {}
+        }
+    }
+    let wall = started.elapsed();
+    let dropped = engine.stats().frames_dropped;
+    let text = format!(
+        "hardware {hardware}, preview {preview:?}: {on_time} on time, {late} late, {dropped} dropped, {:.1} s, CPU \
+         {:.0} % of one core",
+        wall.as_secs_f64(),
+        100.0 * (cpu_time() - cpu).as_secs_f64() / wall.as_secs_f64()
+    );
+    (text, late + dropped)
+}
+
 #[test]
 #[ignore = "measures speed; run in release"]
 fn measure_playback() {
@@ -994,36 +1030,41 @@ fn measure_playback() {
         ("HEVC", &hevc, false, (960, 540)),
         ("H.264", &h264, true, (1920, 1080)),
     ] {
-        let (engine, events) = start(Box::new(SystemClock::new()), hardware);
-        engine.send(EngineCmd::SetPreviewSize(preview.0, preview.1));
-        engine.send(EngineCmd::SetTimeline(one_video(path, (1920, 1080), 300)));
-        next_frame(&events);
-        let clock = engine.clock();
-        let (started, cpu) = (Instant::now(), cpu_time());
-        engine.send(EngineCmd::Play);
-        let (mut on_time, mut late) = (0, 0);
-        loop {
-            match next(&events) {
-                EngineEvent::Frame { time, .. } => {
-                    let gone = time.checked_add(frame_time(1)).unwrap();
-                    if clock.position_at(Instant::now()) < gone {
-                        on_time += 1;
-                    } else {
-                        late += 1;
-                    }
-                }
-                EngineEvent::Ended => break,
-                _ => {}
-            }
-        }
-        let wall = started.elapsed();
+        let (text, _) = play_300(path, hardware, preview);
+        println!("play 300 frames, {codec}, {text}");
+    }
+}
+
+/// Playback while hundreds of thumbnails of another file are wanted, paused as the app does it, and not paused.
+#[test]
+#[ignore = "measures speed; run in release"]
+fn measure_playback_with_pictures() {
+    let (played, other) = (h264(), hevc_5_minutes());
+    for (hardware, paused) in [(true, true), (true, false), (false, true), (false, false)] {
+        let cache_dir = played.with_extension("pictures-cache");
+        std::fs::create_dir_all(&cache_dir).unwrap();
+        let source = Arc::new(Source {
+            media: MediaId::from_u64(3),
+            path: other.clone(),
+            fingerprint: fingerprint(&other).unwrap(),
+            cache_dir: cache_dir.clone(),
+        });
+        let (pictures, made) = Pictures::new(cache_dir.join("cards")).unwrap();
+        let slot = |second| Wanted::Slot {
+            source: Arc::clone(&source),
+            second,
+        };
+        pictures.want((0..300).map(slot).collect());
+        made.recv_blocking().unwrap();
+        pictures.pause(paused);
+        let (text, missed) = play_300(&played, hardware, (960, 540));
         println!(
-            "play 300 frames, {codec}, hardware {hardware}, preview {preview:?}: {on_time} on time, {late} late, {} dropped, {:.1} s, CPU \
-             {:.0} % of one core",
-            engine.stats().frames_dropped,
-            wall.as_secs_f64(),
-            100.0 * (cpu_time() - cpu).as_secs_f64() / wall.as_secs_f64()
+            "pictures wanted, paused {paused}, {text}; {} pictures made",
+            made.len()
         );
+        drop(pictures);
+        std::fs::remove_dir_all(&cache_dir).unwrap();
+        assert!(!paused || missed == 0);
     }
 }
 

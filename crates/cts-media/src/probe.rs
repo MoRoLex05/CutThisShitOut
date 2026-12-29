@@ -213,7 +213,13 @@ pub fn probe(path: &Path) -> Result<MediaInfo, MediaError> {
         }
         None => (MediaKind::Audio, container_duration),
         Some(info) if is_image_container(&container) => {
-            let scan = scan_packets(&mut input, info.stream_index, path, &AtomicBool::new(false))?;
+            let scan = scan_packets(
+                &mut input,
+                info.stream_index,
+                path,
+                None,
+                &AtomicBool::new(false),
+            )?;
             let scanned_end = scan.end_pts;
             let frames =
                 FrameIndex::from_scan(info.stream_index, info.time_base, start, file_size, scan)?;

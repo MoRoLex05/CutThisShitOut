@@ -180,7 +180,7 @@ fn rgba_to_nv12(frame: &Frame, target: &ColourInfo) -> Vec<u8> {
 
 /// Colours are interpolated between the chroma samples, which sit on the even columns and halfway between
 /// two rows.
-fn nv12_to_rgba(frame: &Frame) -> Vec<u8> {
+pub(crate) fn nv12_to_rgba(frame: &Frame) -> Vec<u8> {
     let source = frame.colour();
     // In eighths of a level for U and V, because of the interpolation.
     let map = Linear::new(|[y, u, v]| yuv_to_rgb([y, u / 8.0, v / 8.0], &source));

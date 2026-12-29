@@ -221,7 +221,7 @@ How we keep GTK understandable:
 - **MVP view: a `gtk::ListView`** with one row per file: a **file-type icon** (video, image, GIF/WebP, audio,
   folder), the name, and size/date. No thumbnails in the MVP.
 - **Phase 2 view: a `gtk::GridView` of cards with thumbnails.** Thumbnails are made lazily, only for visible
-  cards, by the background light-job thread (ADR 0003) using the same decoder as everything else, and kept in an
+  cards, by the background pictures thread (ADR 0003, amended 2026-12-29) using the same decoder as everything else, and kept in an
   app-level cache (`$XDG_CACHE_HOME/cutthisshitout/`, path resolved in `cts-app` and passed down as a
   `PathBuf`), because these files are outside any project folder. If GIO already reports a desktop thumbnail for
   a file (`thumbnail::path`), that is used first. The list model chain stays the same; only the view changes.

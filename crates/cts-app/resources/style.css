@@ -104,6 +104,14 @@ listview.browser-list > row:hover { background-color: @cts_bg_raised; }
 listview.browser-list > row:selected { background-color: alpha(@cts_accent, 0.3); color: @cts_text; }
 .browser-row { padding: 5px 6px; }
 
+/* Browser cards (T3) */
+gridview.browser-cards { background-color: transparent; color: @cts_text; }
+gridview.browser-cards > child { border-radius: 6px; padding: 0; }
+gridview.browser-cards > child:hover { background-color: @cts_bg_raised; }
+gridview.browser-cards > child:selected { background-color: alpha(@cts_accent, 0.3); color: @cts_text; }
+.browser-card { padding: 5px; }
+button.view-button { padding: 3px 5px; min-height: 0; min-width: 0; }
+
 /* Right panel */
 .right-page { padding: 0 8px 0 2px; }
 .right-page label.heading { font-weight: bold; }

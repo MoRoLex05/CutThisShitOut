@@ -11,6 +11,9 @@ use cts_core::model::Project;
 use cts_core::time::Time;
 use cts_engine::export::Preset;
 use cts_engine::jobs::JobId;
+use cts_engine::pictures::CardKey;
+
+use super::pictures::TimelineWant;
 
 /// Everything the UI can do. Send it with [`App::dispatch`](super::App::dispatch).
 #[derive(Clone, Debug, PartialEq)]
@@ -43,6 +46,12 @@ pub enum AppAction {
     SetPreviewSize(u32, u32),
     /// Tries to open the sound device again after it failed.
     RetryAudio,
+
+    // Pictures
+    /// Replaces the pictures and waveforms the timeline wants, most important first.
+    WantPictures(Vec<TimelineWant>),
+    /// The same for the file browser's cards. They come after the timeline's.
+    WantCards(Vec<CardKey>),
 
     // Importing
     /// Reads the files in the background, then adds them as one undo step. With `place_at` they are also put

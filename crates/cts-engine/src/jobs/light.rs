@@ -4,6 +4,7 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
@@ -77,10 +78,7 @@ pub(super) fn import(
                 facts.duration = length_from_index(&index);
             }
             let file = index_path(cache_dir, media);
-            create_index_folder(cache_dir).map_err(|err| {
-                JobError::Failed(format!("cannot create the cache folder: {err}"))
-            })?;
-            index.save(&file).map_err(failed)?;
+            save_index(&index, cache_dir, &file)?;
             Some(file)
         }
         None => None,
@@ -145,10 +143,27 @@ fn refusal(info: &MediaInfo) -> Option<String> {
     }
 }
 
-/// Not `create_dir_all`: if the project folder was moved away, this must not start a new one.
-pub(crate) fn create_index_folder(cache_dir: &Path) -> io::Result<()> {
-    for folder in [cache_dir.to_owned(), cache_dir.join("index")] {
-        match fs::create_dir(&folder) {
+/// Saves `index` at `file` in `cache_dir`. Importing, playback and the thumbnails may do this for the same file at the
+/// same time, and `atomic_write` allows only one writer. Waits for the disk, so not for the playback thread.
+pub(crate) fn save_index(
+    index: &FrameIndex,
+    cache_dir: &Path,
+    file: &Path,
+) -> Result<(), JobError> {
+    static ONE_WRITER: Mutex<()> = Mutex::new(());
+    let _guard = ONE_WRITER.lock().unwrap_or_else(PoisonError::into_inner);
+    create_cache_folder(cache_dir, file)
+        .map_err(|err| JobError::Failed(format!("cannot create the cache folder: {err}")))?;
+    index.save(file).map_err(failed)
+}
+
+/// Creates the folder of `file`, which lies in `cache_dir`, if it is missing. Not `create_dir_all`: if the project
+/// folder was moved away, this must not start a new one.
+pub(crate) fn create_cache_folder(cache_dir: &Path, file: &Path) -> io::Result<()> {
+    let inside = |folder: &&Path| folder.starts_with(cache_dir);
+    let folders: Vec<&Path> = file.ancestors().skip(1).take_while(inside).collect();
+    for folder in folders.into_iter().rev() {
+        match fs::create_dir(folder) {
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
             result => result?,
         }
@@ -196,4 +211,38 @@ pub(super) fn check_ffmpeg(context: &JobContext) -> Result<JobResult, JobError> 
     let text = String::from_utf8_lossy(&output);
     let version = text.lines().next().unwrap_or_default();
     Ok(JobResult::Ffmpeg(version.to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_index_can_be_saved_by_several_threads_at_once() {
+        let folder = std::env::temp_dir().join(format!("cts-save-index-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        // Two frames of one pixel.
+        let mut gif = b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff".to_vec();
+        for _ in 0..2 {
+            gif.extend(b"\x21\xf9\x04\0\x0a\0\0\0\x2c\0\0\0\0\x01\0\x01\0\0\x02\x02\x44\x01\0");
+        }
+        gif.push(b';');
+        let clip = folder.join("clip.gif");
+        fs::write(&clip, gif).unwrap();
+        let index = FrameIndex::build(&clip, 0).unwrap();
+        assert_eq!(index.len(), 2);
+
+        let file = index_path(&folder, MediaId::from_u64(1));
+        thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for _ in 0..25 {
+                        save_index(&index, &folder, &file).unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(FrameIndex::load(&file).unwrap(), index);
+        fs::remove_dir_all(folder).unwrap();
+    }
 }

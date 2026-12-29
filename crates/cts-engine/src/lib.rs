@@ -2,8 +2,10 @@
 
 pub mod audio;
 pub mod clock;
+mod colour;
 pub mod export;
 pub mod jobs;
+pub mod pictures;
 pub mod playback;
 pub mod render;
 pub mod timeline;

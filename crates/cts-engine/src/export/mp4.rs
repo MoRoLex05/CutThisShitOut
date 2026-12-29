@@ -5,7 +5,6 @@ use std::path::PathBuf;
 
 use cts_media::probe::{CicpValue, ColourInfo, ColourRange};
 
-use super::colour::PixelFormat;
 use super::ffmpeg_cli::{
     Args, RunError, VAAPI_DEVICE, has_vaapi_encoder, is_disk_full, run_with_frames, write_error,
 };
@@ -13,6 +12,7 @@ use super::naming::WorkDir;
 use super::size_target::{Mp4Ladder, Mp4Step};
 use super::source::{Plan, Renderer, SizeLimit};
 use super::{audio, impossible, megabytes};
+use crate::colour::PixelFormat;
 use crate::jobs::{JobContext, JobError};
 
 /// Sound without a size limit.

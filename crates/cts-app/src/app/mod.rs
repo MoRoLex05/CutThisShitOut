@@ -42,6 +42,7 @@
 //! | lifecycle | `NewProject`, `OpenProject`, `CloseProject`, `CloseAnyway`, `StayOpen`, `ReloadFromDisk`, `KeepMine`, `CheckFfmpeg` | `phase()`, `project.folder.path()`, `external_change`, `close_error`, `ffmpeg_available` | `Phase`, `ExternalChange`, `Tools` |
 //! | import | `Import`, `ChooseImportMode`, `CancelJob` | `imports`, `pending_imports()`, `media_status(id)` | `Imports`, `MediaStatus` |
 //! | transport | `Play`, `Pause`, `Step`, `Seek` | `playing`, `position()`, `end()`, `missing_media()` | `Playback`, `Playhead`, `Project` |
+//! | pictures | `WantPictures`, `WantCards`; results: [`App::subscribe_pictures`] | | |
 //! | frames | `Scrub`, `SetPreviewSize` | `clock()`, `position()`; frames: [`App::set_frame_sink`] | `Engine`, `Playhead`, `Playback` |
 //! | editing | `Edit(Command)`, `Undo`, `Redo`, `Select`, `SetSnapping`, `Pause` | `selection`, `position()`, `can_undo()`, `undo_label()`, `snapping` | `Project`, `Selection`, `Settings` |
 //! | right panel | `Edit(SetSequenceSettings)`, `SetImportMode`, `Export`, `CancelJob`, `ClearFinishedExports` | `content()`, `sequence()`, `exports`, `fit_mb()`, `import_mode()`, `missing_media()`, `ffmpeg_available` | `Project`, `Selection`, `Exports`, `Settings`, `Tools`, `MediaStatus` |
@@ -73,6 +74,7 @@
 //! | `lifecycle.rs` | new, open, close, quit, the saver, reload and "keep mine" |
 //! | `playback.rs` | play, seek, drag preview, the clock and what the engine reports |
 //! | `exports.rs` | export jobs |
+//! | `pictures.rs` | thumbnails and waveforms: the wish list, pausing, closing |
 //! | `imports.rs`, `media_status.rs` | reading new files; where each media file is, copying and linking |
 //!
 //! A flow is mostly in one file: what starts it and what comes back from the background. A few short starters are
@@ -93,6 +95,7 @@ mod flow_tests;
 mod imports;
 mod lifecycle;
 mod media_status;
+mod pictures;
 mod playback;
 mod state;
 #[cfg(test)]
@@ -106,6 +109,7 @@ use std::rc::Rc;
 
 use cts_core::time::Time;
 use cts_engine::jobs::JobEvent;
+use cts_engine::pictures::PicturesEvent;
 use cts_engine::playback::{EngineEvent, EngineEvents};
 use cts_engine::render::Frame;
 use gtk::glib;
@@ -114,6 +118,7 @@ pub use action::{AppAction, DragPreview, Notice, NoticeArea, NoticeLevel, UiUpda
 pub use dispatch::dispatch;
 pub use events::{AppEvent, handle_event, handle_job_event};
 pub use media_status::{MediaStatus, PendingImports};
+pub use pictures::TimelineWant;
 pub use state::{AppState, Config, ExportEntry, ExportState, INFO_TIME, Inbox, Phase};
 
 /// Something that changes the state.
@@ -124,6 +129,7 @@ enum Input {
 }
 
 type FrameSink = Rc<dyn Fn(u64, Time, Frame)>;
+type PictureSink = Rc<dyn Fn(&PicturesEvent)>;
 
 #[derive(Clone)]
 struct Subscriber {
@@ -141,6 +147,7 @@ struct Inner {
     readers: Cell<usize>,
     subscribers: RefCell<Vec<Subscriber>>,
     frame_sink: RefCell<Option<FrameSink>>,
+    picture_sinks: RefCell<Vec<PictureSink>>,
     /// The event sources, until [`App::start`].
     inbox: RefCell<Option<Inbox>>,
     #[cfg(test)]
@@ -162,6 +169,7 @@ impl App {
             readers: Cell::new(0),
             subscribers: RefCell::default(),
             frame_sink: RefCell::default(),
+            picture_sinks: RefCell::default(),
             inbox: RefCell::new(Some(inbox)),
             #[cfg(test)]
             recorded: RefCell::default(),
@@ -170,7 +178,12 @@ impl App {
 
     /// Starts listening to the background threads, on the main loop. Call it once, on the main thread.
     pub fn start(&self) {
-        let Some(Inbox { events, jobs }) = self.0.inbox.take() else {
+        let Some(Inbox {
+            events,
+            jobs,
+            pictures,
+        }) = self.0.inbox.take()
+        else {
             return;
         };
         let app = self.clone();
@@ -183,6 +196,12 @@ impl App {
         glib::spawn_future_local(async move {
             while let Ok(event) = jobs.recv().await {
                 app.receive(Input::Job(event));
+            }
+        });
+        let app = self.clone();
+        glib::spawn_future_local(async move {
+            while let Ok(event) = pictures.recv().await {
+                app.picture_arrived(&event);
             }
         });
     }
@@ -227,6 +246,20 @@ impl App {
         self.0.frame_sink.replace(Some(Rc::new(sink)));
     }
 
+    /// Where finished pictures and waveforms go, like frames: straight to the widgets.
+    pub fn subscribe_pictures(&self, sink: impl Fn(&PicturesEvent) + 'static) {
+        self.0.picture_sinks.borrow_mut().push(Rc::new(sink));
+    }
+
+    fn picture_arrived(&self, event: &PicturesEvent) {
+        if self.0.state.borrow_mut().picture_made(event) {
+            let sinks = self.0.picture_sinks.borrow().clone();
+            for sink in sinks {
+                sink(event);
+            }
+        }
+    }
+
     /// Ends all background work and waits for it. Call it after the main loop.
     pub fn shutdown(&self) {
         self.0.state.borrow_mut().shutdown();
@@ -255,6 +288,7 @@ impl App {
                     Input::Event(event) => handle_event(state, event),
                     Input::Job(event) => handle_job_event(state, event),
                 };
+                state.update_picture_pause();
                 // Without a running main loop (in tests) they stay where they are.
                 let started = self.0.inbox.borrow().is_none();
                 (updates, started.then(|| state.take_engine_events()))

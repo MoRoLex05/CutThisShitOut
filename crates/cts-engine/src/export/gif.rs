@@ -5,12 +5,12 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 
-use super::colour::PixelFormat;
 use super::ffmpeg_cli::{Args, RunError, run, run_with_frames, write_error};
 use super::naming::WorkDir;
 use super::size_target::{GifStep, best_gif, search_gif};
 use super::source::{Plan, Renderer, SizeLimit};
 use super::{impossible, megabytes};
+use crate::colour::PixelFormat;
 use crate::jobs::{JobContext, JobError};
 
 /// Part of the first progress run that rendering takes.

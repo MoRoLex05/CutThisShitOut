@@ -82,7 +82,7 @@ impl Ghost {
             };
             painter.snapshot.append_color(&body, &area);
             boxed(painter, area, alpha(theme::ACCENT, 0.3), theme::ACCENT);
-            if let Some(span) = lane.clips.iter().find(|c| c.id == clip) {
+            if let Some(span) = lane.clips.iter().find(|c| c.id() == clip) {
                 painter.snapshot.push_clip(&area);
                 painter.text(
                     &span.name,
@@ -122,7 +122,7 @@ mod tests {
     use super::*;
     use crate::timeline::drag::Session;
     use crate::timeline::hit::Hit;
-    use crate::timeline::sample::sample_project;
+    use crate::timeline::sample::{fill_with_pictures, sample_project};
 
     /// Writes pictures of the move, trim and drop states into `$CTS_GHOST_DIR`. Needs a display (a headless
     /// compositor is enough).
@@ -151,6 +151,7 @@ mod tests {
         }
         let project = Arc::new(project);
         timeline.set_project(&project);
+        fill_with_pictures(&timeline);
         let context = gtk::glib::MainContext::default();
         let until = Instant::now() + std::time::Duration::from_secs(1);
         while Instant::now() < until {

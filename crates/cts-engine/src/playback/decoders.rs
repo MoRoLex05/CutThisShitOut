@@ -15,7 +15,7 @@ use cts_core::time::Time;
 use cts_media::video::VideoOptions;
 use cts_media::{FrameIndex, MediaError, VideoDecoder, probe};
 
-use crate::jobs::{create_index_folder, index_path};
+use crate::jobs::{index_path, save_index};
 use crate::render::{Canvas, Frame};
 use crate::timeline::Timeline;
 
@@ -64,9 +64,9 @@ struct Open {
 }
 
 /// What a file looked like, to notice when it was repaired or replaced. `None`: not there.
-type Stamp = Option<(u64, Option<SystemTime>)>;
+pub(crate) type Stamp = Option<(u64, Option<SystemTime>)>;
 
-fn stamp(path: &Path) -> Stamp {
+pub(crate) fn stamp(path: &Path) -> Stamp {
     let metadata = fs::metadata(path).ok()?;
     Some((metadata.len(), metadata.modified().ok()))
 }
@@ -230,30 +230,12 @@ impl Decoders {
         let index = match known {
             Some((_, index)) => Arc::clone(index),
             None => {
-                let info = probe(path)?;
-                let video = info
-                    .video
-                    .as_ref()
-                    .ok_or_else(|| MediaError::NoVideoStream {
-                        path: path.to_owned(),
-                    })?;
                 let saved = saved_index_file(timeline, media, path);
-                let index = saved
-                    .as_deref()
-                    .and_then(|file| FrameIndex::load(file).ok())
-                    .filter(|index| index.belongs_to(&info, video.stream_index));
-                let index = match index {
-                    Some(index) => Arc::new(index),
-                    None => {
-                        let index =
-                            FrameIndex::build_cancellable(path, video.stream_index, &self.cancel)?;
-                        let index = Arc::new(index);
-                        if let (Some(file), Some(cache_dir)) = (saved, &timeline.cache_dir) {
-                            save_index(&index, file, cache_dir.clone());
-                        }
-                        index
-                    }
-                };
+                let (index, built) = load_or_build_index(path, saved.as_deref(), &self.cancel)?;
+                let index = Arc::new(index);
+                if built && let (Some(file), Some(cache_dir)) = (saved, &timeline.cache_dir) {
+                    save_in_background(&index, file, cache_dir.clone());
+                }
                 self.indexes
                     .insert(path.to_owned(), (now, Arc::clone(&index)));
                 index
@@ -292,6 +274,29 @@ impl Decoders {
     }
 }
 
+/// The frame index of the file at `path`: the one saved at `saved` if it fits, otherwise built by reading the whole
+/// file. The second value says whether it was built.
+pub(crate) fn load_or_build_index(
+    path: &Path,
+    saved: Option<&Path>,
+    cancel: &AtomicBool,
+) -> Result<(FrameIndex, bool), MediaError> {
+    let info = probe(path)?;
+    let Some(video) = &info.video else {
+        return Err(MediaError::NoVideoStream {
+            path: path.to_owned(),
+        });
+    };
+    let index = saved
+        .and_then(|file| FrameIndex::load(file).ok())
+        .filter(|index| index.belongs_to(&info, video.stream_index));
+    match index {
+        Some(index) => Ok((index, false)),
+        None => FrameIndex::build_cancellable(path, video.stream_index, cancel)
+            .map(|index| (index, true)),
+    }
+}
+
 /// Where the index of `media` is saved. `None` if there is no cache, or if the file at `path` isn't the one that was
 /// imported: the saved index would be of another file.
 fn saved_index_file(timeline: &Timeline, media: MediaId, path: &Path) -> Option<PathBuf> {
@@ -303,11 +308,11 @@ fn saved_index_file(timeline: &Timeline, media: MediaId, path: &Path) -> Option<
 
 /// Saves a rebuilt index in the background, because writing it safely can take seconds on a busy disk. It is only a
 /// cache: if this fails, the whole file is read again next time.
-fn save_index(index: &Arc<FrameIndex>, file: PathBuf, cache_dir: PathBuf) {
+fn save_in_background(index: &Arc<FrameIndex>, file: PathBuf, cache_dir: PathBuf) {
     let index = Arc::clone(index);
     let _ = thread::Builder::new()
         .name("save-index".to_owned())
-        .spawn(move || create_index_folder(&cache_dir).is_ok() && index.save(&file).is_ok());
+        .spawn(move || save_index(&index, &cache_dir, &file));
 }
 
 impl Open {

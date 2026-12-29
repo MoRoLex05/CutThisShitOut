@@ -43,6 +43,7 @@ pub fn config(dir: &Path, clock: ClockFactory) -> Config {
     Config {
         projects_dir: dir.join("projects"),
         out_dir: dir.join("out"),
+        cards_dir: dir.join("cards"),
         clock,
         engine: EngineOptions { hardware: false },
         autosave: AutosaveTiming {
@@ -99,6 +100,15 @@ impl TestApp {
             let event = inbox.events.try_recv().ok().map(Input::Event);
             event.or_else(|| inbox.jobs.try_recv().ok().map(Input::Job))
         };
+        if input.is_none() {
+            let inbox = self.0.inbox.borrow();
+            let event = inbox.as_ref().expect("not started").pictures.try_recv();
+            drop(inbox);
+            if let Ok(event) = event {
+                self.picture_arrived(&event);
+                return true;
+            }
+        }
         let input = input.or_else(|| {
             let engine = self.engine.borrow();
             let (no, events) = engine.as_ref()?;

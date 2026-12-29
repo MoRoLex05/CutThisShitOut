@@ -144,6 +144,7 @@ fn install_features(app: &App, ui: &Ui) {
     recent::install(app, ui);
     start_view::install(app, ui);
     browser::project_open::install(app, ui);
+    browser::install(app, ui);
     import::install(app, ui);
     preview::install(app, ui);
     timeline::bind::install(app, ui);

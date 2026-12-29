@@ -16,9 +16,7 @@ use gtk::{gdk, glib};
 
 use super::paintable::{FramePaintable, Textures};
 use crate::app::{App, AppAction, UiUpdate};
-
-/// Resizing sends the new preview size once it has been stable for this long. GTK scales until then.
-const RESIZE_DELAY: Duration = Duration::from_millis(150);
+use crate::widgets::{CALM, Debounce};
 
 /// The clock at the moment of a decision.
 #[derive(Clone, Copy, Debug)]
@@ -234,11 +232,9 @@ impl Presenter {
 pub fn report_size(app: &App, area: &gtk::DrawingArea) {
     let app = app.clone();
     let sent = Rc::new(Cell::new((0, 0)));
-    let timer: Rc<RefCell<Option<glib::SourceId>>> = Rc::default();
+    let timer = Debounce::default();
+    // GTK scales the old picture until the size has been stable for a moment.
     let changed = move |area: &gtk::DrawingArea| {
-        if let Some(timer) = timer.take() {
-            timer.remove();
-        }
         let send = {
             let (app, area, sent) = (app.clone(), area.clone(), Rc::clone(&sent));
             move || {
@@ -248,18 +244,13 @@ pub fn report_size(app: &App, area: &gtk::DrawingArea) {
                 }
             }
         };
-        let running = Rc::clone(&timer);
         // The first size counts at once, so that the first frame already fits.
         let delay = if sent.get() == (0, 0) {
             Duration::ZERO
         } else {
-            RESIZE_DELAY
+            CALM
         };
-        let source = glib::timeout_add_local_once(delay, move || {
-            running.take();
-            send();
-        });
-        timer.replace(Some(source));
+        timer.run_after(delay, send);
     };
     let on_resize = changed.clone();
     area.connect_resize(move |area, _, _| on_resize(area));

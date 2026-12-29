@@ -1,4 +1,5 @@
-//! The in-app file browser shown in the media panel: places, breadcrumb with "up", and the file list.
+//! The in-app file browser shown in the media panel: places, breadcrumb with "up" and the view switch, and the
+//! files as a list or as cards with thumbnails.
 //!
 //! [`Browser::connect_import_requested`] gets the files opened with double click or Enter,
 //! [`Browser::connect_project_requested`] the project folders.
@@ -7,17 +8,27 @@ mod kind;
 mod listing;
 mod places;
 pub mod project_open;
+mod thumbs;
+mod view;
+#[cfg(test)]
+mod view_tests;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 
+use cts_engine::pictures::PicturesEvent;
 use gtk::gdk;
+use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
 
 use listing::Listing;
 use places::Places;
+use view::{Remember, View};
+
+use crate::app::{App, AppAction};
+use crate::window::Ui;
 
 type ImportHandler = Box<dyn Fn(&[PathBuf])>;
 type ProjectHandler = Box<dyn Fn(PathBuf)>;
@@ -66,6 +77,7 @@ impl Browser {
         let path_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         path_row.append(&up_button);
         path_row.append(&crumb_scroller);
+        path_row.append(&view_switch());
 
         root.append(places.widget());
         root.append(&path_row);
@@ -148,6 +160,15 @@ impl Browser {
         self.inner.listing.load(dir);
     }
 
+    pub fn set_view(&self, view: View) {
+        self.inner.listing.set_view(view);
+    }
+
+    /// Takes a finished card picture.
+    pub fn picture_made(&self, event: &PicturesEvent) {
+        self.inner.listing.thumbs().picture_made(event);
+    }
+
     /// Opens the parent of the current folder, if there is one.
     pub fn go_up(&self) {
         let parent = self.inner.current.borrow().parent().map(Path::to_path_buf);
@@ -175,6 +196,12 @@ impl Browser {
                 browser.request_import(&files);
             },
         ));
+
+        // Out of sight, nothing needs pictures.
+        let thumbs = inner.listing.thumbs().clone();
+        inner.root.connect_unmap(move |_| thumbs.clear());
+        let thumbs = inner.listing.thumbs().clone();
+        inner.root.connect_map(move |_| thumbs.schedule());
 
         let weak = Rc::downgrade(&self.inner);
         inner.up_button.connect_clicked(move |_| {
@@ -246,6 +273,90 @@ impl Browser {
             crumbs.append(&button);
         }
     }
+}
+
+/// The two buttons for list and cards. They follow the `win.browser-view` action.
+fn view_switch() -> gtk::Box {
+    let switch = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    switch.add_css_class("linked");
+    let buttons = [
+        (View::List, "view-list-symbolic", "List (Ctrl+1)"),
+        (
+            View::Cards,
+            "view-grid-symbolic",
+            "Cards with thumbnails (Ctrl+2)",
+        ),
+    ];
+    for (view, icon, tooltip) in buttons {
+        let button = gtk::ToggleButton::new();
+        button.set_icon_name(icon);
+        button.add_css_class("flat");
+        button.add_css_class("view-button");
+        button.set_tooltip_text(Some(tooltip));
+        button.set_action_name(Some("win.browser-view"));
+        button.set_action_target_value(Some(&view.name().to_variant()));
+        switch.append(&button);
+    }
+    switch
+}
+
+/// Cards ask the picture service for their thumbnails through the app.
+fn connect_thumbnails(app: &App, browser: &Browser) {
+    let wants = app.clone();
+    let thumbs = browser.inner.listing.thumbs();
+    thumbs.connect_wanted(move |keys| wants.dispatch(AppAction::WantCards(keys)));
+    let browser = browser.clone();
+    app.subscribe_pictures(move |event| browser.picture_made(event));
+}
+
+/// Thumbnails, and the choice between list and cards, which is remembered between starts.
+pub fn install(app: &App, ui: &Ui) {
+    connect_thumbnails(app, &ui.browser);
+
+    let action = gio::SimpleAction::new_stateful(
+        "browser-view",
+        Some(glib::VariantTy::STRING),
+        &View::default().name().to_variant(),
+    );
+    let chosen = Rc::new(Cell::new(false));
+    let (browser, by_user) = (ui.browser.clone(), Rc::clone(&chosen));
+    let remember = Remember::default();
+    action.connect_activate(move |action, target| {
+        let Some(name) = target.and_then(glib::Variant::str) else {
+            return;
+        };
+        let view = View::from_name(name);
+        by_user.set(true);
+        let shown = action.state();
+        if shown.as_ref().and_then(glib::Variant::str) == Some(view.name()) {
+            return;
+        }
+        action.set_state(&view.name().to_variant());
+        browser.set_view(view);
+        // A lost choice is not worth a message.
+        let save = remember.choose(view, view::file());
+        drop(gio::spawn_blocking(move || {
+            if let Err(err) = save() {
+                eprintln!("cannot remember the browser view: {err}");
+            }
+        }));
+    });
+    ui.window.add_action(&action);
+    for (view, accel) in [(View::List, "<Control>1"), (View::Cards, "<Control>2")] {
+        let name = format!("win.browser-view::{}", view.name());
+        ui.gtk_app.set_accels_for_action(&name, &[accel]);
+    }
+
+    let browser = ui.browser.clone();
+    glib::spawn_future_local(async move {
+        let Ok(view) = gio::spawn_blocking(|| view::load(&view::file())).await else {
+            return;
+        };
+        if !chosen.get() {
+            action.set_state(&view.name().to_variant());
+            browser.set_view(view);
+        }
+    });
 }
 
 fn upgrade(weak: &Weak<Inner>) -> Option<Browser> {

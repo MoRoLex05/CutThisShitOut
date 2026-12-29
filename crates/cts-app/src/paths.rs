@@ -33,6 +33,11 @@ pub fn state_dir() -> PathBuf {
     glib::user_state_dir().join("cutthisshitout")
 }
 
+/// The browser's card pictures: `$XDG_CACHE_HOME/cutthisshitout/cards`. Old files in it are deleted.
+pub fn cards_dir() -> PathBuf {
+    glib::user_cache_dir().join("cutthisshitout").join("cards")
+}
+
 /// The XDG Pictures folder, falling back to `~/Pictures`.
 pub fn pictures_dir() -> PathBuf {
     user_dir(UserDirectory::Pictures, "Pictures")

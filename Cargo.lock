@@ -340,6 +340,7 @@ dependencies = [
  "cpal",
  "cts-core",
  "cts-media",
+ "libc",
  "rtrb",
  "thiserror 2.0.21",
 ]

@@ -1,6 +1,7 @@
 //! Keeps the timeline widget in step with the state. The playhead only while it stands still.
 
 use std::cell::Cell;
+use std::collections::HashSet;
 
 use cts_core::model::Project;
 
@@ -30,6 +31,25 @@ pub fn install(app: &App, ui: &Ui) {
         let missing = app.with_state(|s| s.missing_media());
         timeline.set_missing_media(missing.into_iter().map(|(id, _)| id).collect());
     });
+
+    // Thumbnails and waveforms. Also asked for again when closing failed and the project is back.
+    let timeline = ui.timeline.clone();
+    let updates = [UiUpdate::MediaStatus, UiUpdate::Project, UiUpdate::Phase];
+    app.subscribe(&updates, move |app| {
+        let readable = app.with_state(|s| {
+            let project = s.content().filter(|_| s.phase() == Phase::Open);
+            let media = project.into_iter().flat_map(|p| p.media.keys().copied());
+            media
+                .filter(|id| s.can_picture(*id))
+                .collect::<HashSet<_>>()
+        });
+        timeline.set_readable_media(readable);
+    });
+    let wants = app.clone();
+    (ui.timeline)
+        .connect_pictures_wanted(move |list| wants.dispatch(AppAction::WantPictures(list)));
+    let timeline = ui.timeline.clone();
+    app.subscribe_pictures(move |event| timeline.picture_made(event));
 
     // Zoom and scroll as they were when the project was closed.
     let timeline = ui.timeline.clone();

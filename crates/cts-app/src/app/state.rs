@@ -18,6 +18,7 @@ use cts_engine::audio::{AudioEngine, AudioEvent};
 use cts_engine::clock::{ClockReader, MasterClock};
 use cts_engine::export::Preset;
 use cts_engine::jobs::{HeavyOutput, JobEvent, JobId, JobRunner};
+use cts_engine::pictures::PicturesEvent;
 use cts_engine::playback::{EngineEvents, EngineHandle, EngineOptions, SystemClock};
 use cts_engine::timeline::Timeline;
 
@@ -25,6 +26,7 @@ use super::action::{Notice, NoticeArea, NoticeId, NoticeKey, NoticeLevel, UiUpda
 use super::events::{AppEvent, FolderResult};
 use super::imports::ImportBatch;
 use super::media_status::{MediaStatus, MediaTable, PendingImports};
+use super::pictures::PictureService;
 use crate::paths;
 
 /// Makes the clock that playback runs on. Called on a worker thread, because opening a sound device can take
@@ -53,6 +55,8 @@ pub struct Config {
     pub projects_dir: PathBuf,
     /// Exports go here.
     pub out_dir: PathBuf,
+    /// The browser's card pictures. Nothing else may be in it: old files are deleted.
+    pub cards_dir: PathBuf,
     pub clock: ClockFactory,
     pub engine: EngineOptions,
     pub autosave: AutosaveTiming,
@@ -64,6 +68,7 @@ impl Config {
         Config {
             projects_dir: paths::projects_dir(),
             out_dir: paths::videos_dir(),
+            cards_dir: paths::cards_dir(),
             clock: if audio { audio_clock() } else { silent_clock() },
             engine: EngineOptions::default(),
             autosave: AutosaveTiming::default(),
@@ -145,6 +150,7 @@ pub struct AppState {
     pub(super) events: Sender<AppEvent>,
     /// `None` only after `shutdown`.
     pub(super) jobs: Option<JobRunner>,
+    pub(super) pictures: PictureService,
 
     pub(super) engine: Option<EngineHandle>,
     pub(super) engine_no: u64,
@@ -198,6 +204,7 @@ pub struct AppState {
 pub struct Inbox {
     pub events: Receiver<AppEvent>,
     pub jobs: Receiver<JobEvent>,
+    pub pictures: Receiver<PicturesEvent>,
 }
 
 impl AppState {
@@ -205,10 +212,12 @@ impl AppState {
     pub fn new(config: Config) -> io::Result<(AppState, Inbox)> {
         let (events, receiver) = async_channel::unbounded();
         let (jobs, job_events) = JobRunner::new()?;
+        let (pictures, picture_events) = PictureService::new(config.cards_dir.clone());
         let mut state = AppState {
             config,
             events,
             jobs: Some(jobs),
+            pictures,
             engine: None,
             engine_no: 0,
             engine_count: 0,
@@ -242,6 +251,7 @@ impl AppState {
         let inbox = Inbox {
             events: receiver,
             jobs: job_events,
+            pictures: picture_events,
         };
         Ok((state, inbox))
     }
@@ -497,10 +507,17 @@ impl AppState {
     /// Stops the engine and all jobs and waits for them. Call it when the main loop has ended: nobody drops
     /// the state then, because widgets keep each other alive.
     pub fn shutdown(&mut self) {
-        // Its drop waits for a last try to save.
-        if let Some(project) = self.project.take() {
-            drop(project);
+        // The picture service writes into the project folder: it is told to stop first, and has ended before the
+        // folder's lock is released. Saving doesn't wait for it, as its file may sit on a drive that hangs.
+        self.pictures.forget_cards();
+        drop(self.forget_pictures());
+        let mut project = self.project.take();
+        if let Some(project) = &mut project {
+            // Its drop waits for a last try to save.
+            drop(project.saver.take());
         }
+        self.pictures.stop();
+        drop(project); // Releases the lock.
         self.engine = None;
         self.jobs = None;
     }

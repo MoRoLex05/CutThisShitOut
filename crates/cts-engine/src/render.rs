@@ -371,16 +371,7 @@ fn place_rgba(picture: &Frame, area: (u32, u32), size: (u32, u32), background: C
     let back = [background.r, background.g, background.b];
     // Blend before enlarging: the colour of transparent pixels must not bleed into their neighbours.
     let mut pixels: Vec<[u8; 4]> = picture.plane(0).as_chunks::<4>().0.to_vec();
-    for pixel in &mut pixels {
-        let alpha = u32::from(pixel[3]);
-        if alpha < 255 {
-            for (value, back) in pixel.iter_mut().zip(back) {
-                let sum = u32::from(*value) * alpha + u32::from(back) * (255 - alpha);
-                *value = ((sum + 127) / 255) as u8;
-            }
-            pixel[3] = 255;
-        }
-    }
+    blend_over(&mut pixels, back);
     let from = (picture.width() as usize, picture.height() as usize);
     let area = (area.0 as usize, area.1 as usize);
     if from != area {
@@ -390,6 +381,20 @@ fn place_rgba(picture: &Frame, area: (u32, u32), size: (u32, u32), background: C
     let mut data = [back[0], back[1], back[2], 255].repeat(canvas.0 * canvas.1);
     paste(&pixels, area, data.as_chunks_mut().0, canvas);
     Frame::rgba(size, data)
+}
+
+/// Puts RGBA pixels on a colour, which makes them opaque.
+pub(crate) fn blend_over(pixels: &mut [[u8; 4]], back: [u8; 3]) {
+    for pixel in pixels {
+        let alpha = u32::from(pixel[3]);
+        if alpha < 255 {
+            for (value, back) in pixel.iter_mut().zip(back) {
+                let sum = u32::from(*value) * alpha + u32::from(back) * (255 - alpha);
+                *value = ((sum + 127) / 255) as u8;
+            }
+            pixel[3] = 255;
+        }
+    }
 }
 
 /// Copies a packed plane into the middle of a larger one. NV12 offsets are the same in both planes because the

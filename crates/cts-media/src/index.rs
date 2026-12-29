@@ -119,11 +119,13 @@ const FRAMES_PER_MISSING_PTS: usize = 4;
 /// How many invalid packets in a row we skip before giving up (FFmpeg can resync after a damaged packet).
 const MAX_INVALID_PACKETS_IN_A_ROW: u32 = 100;
 
-/// Reads every packet of stream `stream` without decoding. `path` is only used in error messages.
+/// Reads the packets of stream `stream` without decoding: all of them, or up to the first one with timestamp
+/// `until` or later. `path` is only used in error messages.
 pub(crate) fn scan_packets(
     input: &mut ffmpeg::format::context::Input,
     stream: usize,
     path: &Path,
+    until: Option<i64>,
     cancel: &AtomicBool,
 ) -> Result<PacketScan, MediaError> {
     let mut scan = PacketScan {
@@ -181,6 +183,9 @@ pub(crate) fn scan_packets(
             scan.end_pts = Some(scan.end_pts.map_or(end, |old| old.max(end)));
         }
         scan.frames.push(entry);
+        if until.is_some_and(|until| pts >= until) {
+            break;
+        }
     }
     Ok(scan)
 }
@@ -197,6 +202,27 @@ impl FrameIndex {
     pub fn build_cancellable(
         path: &Path,
         stream: usize,
+        cancel: &AtomicBool,
+    ) -> Result<FrameIndex, MediaError> {
+        FrameIndex::build_until(path, stream, None, cancel)
+    }
+
+    /// An index of the beginning of the file only, for a quick look at a file that isn't worth reading
+    /// completely. Good for frames well before source time `end`: around it, some can be missing because
+    /// packets aren't stored in the order they are shown. Never save it.
+    pub fn build_beginning(
+        path: &Path,
+        stream: usize,
+        end: Time,
+        cancel: &AtomicBool,
+    ) -> Result<FrameIndex, MediaError> {
+        FrameIndex::build_until(path, stream, Some(end), cancel)
+    }
+
+    fn build_until(
+        path: &Path,
+        stream: usize,
+        end: Option<Time>,
         cancel: &AtomicBool,
     ) -> Result<FrameIndex, MediaError> {
         let (mut input, source_size) = open_input(path)?;
@@ -216,7 +242,13 @@ impl FrameIndex {
             Some(info) => time_base_from_ffmpeg(info.time_base())?,
         };
         let start = file_start(&input)?;
-        let scan = scan_packets(&mut input, stream, path, cancel)?;
+        let until = end.map(|end| {
+            let ticks = i128::from(start.ticks()) + i128::from(end.ticks());
+            let unit = i128::from(*time_base.numer()) * i128::from(Time::TICKS_PER_SECOND);
+            let pts = ticks * i128::from(*time_base.denom()) / unit;
+            i64::try_from(pts).unwrap_or(i64::MAX)
+        });
+        let scan = scan_packets(&mut input, stream, path, until, cancel)?;
         // Otherwise the video would play with most of its frames missing, without a word.
         if scan.without_pts * FRAMES_PER_MISSING_PTS > scan.frames.len() + scan.without_pts {
             return Err(MediaError::NoTimestamps {

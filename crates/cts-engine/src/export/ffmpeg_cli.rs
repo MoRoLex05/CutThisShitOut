@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::colour::Pixels;
+use crate::colour::Pixels;
 use crate::jobs::{JobContext, JobError};
 
 /// How often a waiting job looks at the cancel flag.

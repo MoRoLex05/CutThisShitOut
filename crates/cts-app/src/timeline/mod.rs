@@ -9,18 +9,23 @@ pub mod drop;
 pub mod ghost;
 pub mod hit;
 mod imp;
+mod pictures;
 #[cfg(test)]
 pub mod sample;
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use cts_core::id::{ClipId, MediaId};
 use cts_core::model::Project;
 use cts_core::time::Time;
+use cts_engine::pictures::{Made, PicturesEvent, Wanted};
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib};
 
+use crate::app::TimelineWant;
+use crate::widgets::texture_of;
 use hit::{Hit, Lanes, View};
 
 glib::wrapper! {
@@ -44,7 +49,9 @@ impl Timeline {
     pub fn set_project(&self, project: &Project) {
         let imp = self.imp();
         imp.lanes.replace(Lanes::from_project(project));
+        imp.store.borrow_mut().set_media(project);
         imp.invalidate();
+        imp.schedule_wishes();
         self.queue_resize();
     }
 
@@ -71,6 +78,37 @@ impl Timeline {
             self.imp().missing.replace(missing);
             self.imp().invalidate();
         }
+    }
+
+    /// Which files can be read. A change asks for pictures again.
+    pub fn set_readable_media(&self, readable: HashSet<MediaId>) {
+        if *self.imp().readable.borrow() != readable {
+            self.imp().readable.replace(readable);
+            self.imp().schedule_wishes();
+        }
+    }
+
+    /// Called with everything that is on screen and not there yet, once scrolling, zooming and editing have
+    /// calmed down.
+    pub fn connect_pictures_wanted(&self, f: impl Fn(Vec<TimelineWant>) + 'static) {
+        self.imp().on_wanted.replace(Some(Box::new(f)));
+    }
+
+    /// A picture or a waveform has arrived.
+    pub fn picture_made(&self, event: &PicturesEvent) {
+        let imp = self.imp();
+        match (&event.wanted, &event.made) {
+            (Wanted::Slot { source, second }, Made::Picture(frame)) => {
+                let mut store = imp.store.borrow_mut();
+                store.insert(source.media, *second, texture_of(frame));
+            }
+            (Wanted::Waveform(source), Made::Waveform { peaks, complete }) => {
+                let mut store = imp.store.borrow_mut();
+                store.set_peaks(source.media, Arc::clone(peaks), *complete);
+            }
+            _ => return,
+        }
+        imp.invalidate();
     }
 
     /// Pixels per second.
@@ -149,7 +187,7 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
-    use crate::timeline::sample::sample_project;
+    use crate::timeline::sample::{fill_with_pictures, sample_project};
 
     /// Needs a display (a headless compositor is enough). Prints redraw times for 500 clips.
     #[test]
@@ -180,12 +218,20 @@ mod tests {
             gtk::subclass::widget::WidgetImpl::snapshot(timeline.imp(), &snapshot);
             snapshot.to_node().unwrap()
         };
-        // Zoomed out until all 500 clips are on screen, then the default zoom.
-        for (what, zoom) in [
+        // Zoomed out until all 500 clips are on screen, then the default zoom; then the same with pictures.
+        let zooms = [
             ("all 500 visible", 1.3),
             ("most names on screen", 9.0),
+            ("shortest clips with a picture", 12.5),
             ("default zoom", 60.0),
-        ] {
+        ];
+        for (with_pictures, (what, zoom)) in [false, true]
+            .into_iter()
+            .flat_map(|p| zooms.map(|z| (p, z)))
+        {
+            if with_pictures {
+                fill_with_pictures(&timeline);
+            }
             timeline.set_zoom(zoom);
             let mut times = [0.0f64; 3];
             const N: u32 = 50;
@@ -209,7 +255,7 @@ mod tests {
             }
             let ms = times.map(|t| t * 1000.0 / f64::from(N));
             println!(
-                "{what}: rebuild {:.2} ms, playhead-only {:.3} ms, render + readback {:.2} ms",
+                "{what}, pictures: {with_pictures}: rebuild {:.2} ms, playhead-only {:.3} ms, render + readback {:.2} ms",
                 ms[0], ms[1], ms[2]
             );
         }

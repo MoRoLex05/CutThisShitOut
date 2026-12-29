@@ -8,6 +8,8 @@ version.workspace = true
 cts-core = { path = "../cts-core" }
 cts-media = { path = "../cts-media" }
 async-channel = "2.5"
+# Lowering the priority of one thread; the standard library has no call for it.
+libc = "0.2"
 thiserror = "2"
 # Audio output (ADR 0003): PipeWire first, ALSA as the fallback.
 cpal = { version = "0.18", features = ["pipewire"] }

@@ -52,6 +52,9 @@ impl AppState {
                 self.open_clock();
             }
 
+            AppAction::WantPictures(wants) => self.want_pictures(&wants),
+            AppAction::WantCards(paths) => self.want_cards(paths),
+
             AppAction::Import { paths, place_at } => self.import(paths, place_at),
             AppAction::ChooseImportMode { mode, remember } => {
                 self.choose_import_mode(mode, remember);

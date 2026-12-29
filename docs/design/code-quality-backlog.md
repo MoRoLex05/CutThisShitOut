@@ -7,7 +7,7 @@ done, see `docs/updates/08-code-quality.md`. Paths are relative to `crates/`; li
 | # | What | Where | Target | Score → who |
 |---|---|---|---|---|
 | 3 | Renderer, player and exporter depend on each other in a knot; the decoder pool holds the compositor's canvas | `cts-engine/src/render.rs`, `playback/{decoders,cache}.rs`, `export/source.rs` | `decoders` and `cache` move beside the renderer; a small `Renderer` owns `Decoders` + `Canvas`. One shared render function stays | 6 → Opus, `media-engineer`; first step of layering |
-| 4 | Colour maths exists twice | `cts-engine/src/render.rs:458`, `export/colour.rs:78` | one `cts-engine/src/colour.rs` | 4, visible output → Opus, `media-engineer`; with 3 |
+| 4 | Colour maths exists twice | `cts-engine/src/render.rs:458`, `colour.rs:78` | one `cts-engine/src/colour.rs`. The file moved there from `export/` in step 09; merging the maths is still open | 4, visible output → Opus, `media-engineer`; with 3 |
 
 - 17. Name cleaning exists twice (`file/folder.rs:179`, `export/naming.rs:43`). Sonnet, low value.
 - 19. Unused outside tests: `ActiveItem.{run, fade}`, `Clip::split_timing`, `Sequence::clips_in`,

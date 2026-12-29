@@ -165,10 +165,13 @@ for both: one engine, but graphs are rebuilt on every edit and are awkward for i
      │                                                                 (decode, mix,                (real-time;
      │                                                                  resample)                    advances clock)
      │        jobs (async-channel)
-     └──────────────────────────────►  Job runner: 1 light-job thread (probe, frame index, thumbnails,
-                                       waveform peaks) + 1 I/O lane (media copies into the project)
-                                       + 1 heavy-job slot (proxy or export, via ffmpeg CLI)
-                                       ── progress/results (async-channel) ──► UI thread
+     └──────────────────────────────►  Job runner: 1 light-job thread (probe, frame index)
+     │                                 + 1 I/O lane (media copies into the project)
+     │                                 + 1 heavy-job slot (proxy or export, via ffmpeg CLI)
+     │                                 ── progress/results (async-channel) ──► UI thread
+     │        want(what is visible)
+     └──────────────────────────────►  Pictures thread: thumbnails, waveform peaks (amended 2026-12-29)
+                                       ── pixels/peaks (async-channel) ──► UI thread
 ```
 
 - **UI thread:** owns the project state (ADRs 0004–0006) and widgets. It never decodes, never waits on a
@@ -193,10 +196,11 @@ for both: one engine, but graphs are rebuilt on every edit and are awkward for i
   PipeWire can't be reached. The PulseAudio host is not used. The ALSA fallback needs guards against its
   unreliable latency report (listed in [`spikes/av-sync/RESULTS.md`](../../spikes/av-sync/RESULTS.md),
   "Recommendations", E3 item 2).
-- **Job runner:** background work with progress messages. Light jobs (probe, frame index, thumbnails, waveform
-  peaks) on one thread; media copies on a separate I/O lane, so a 4 GB copy doesn't hold up probing; heavy
-  jobs (proxy, export) one at a time in a separate slot, each driving an `ffmpeg`
-  child process at lowered priority. Export pauses proxy generation. Every job can be cancelled.
+- **Job runner:** background work with progress messages. Light jobs (probe, frame index) on one thread; media
+  copies on a separate I/O lane, so a 4 GB copy doesn't hold up probing; heavy jobs (proxy, export) one at a time in
+  a separate slot, each driving an `ffmpeg` child process at lowered priority. Export pauses proxy generation. Every job can be cancelled.
+- **Pictures thread** (amended 2026-12-29): thumbnails and waveform peaks, at low priority and in software. A new
+  request replaces the old one. The app pauses it during playback, an export and an import's probe.
 - **One channel library:** `async-channel` everywhere (workers use its blocking `recv_blocking`, the UI awaits),
   so the owner learns one API. The only shared memory is the audio clock (atomics) and the ring buffer.
 
@@ -393,3 +397,15 @@ and the spike reports it links. The text above already includes these changes.
 
 Also recorded: the per-device audio offset for Bluetooth is deferred to phase 2 (owner); the MVP uses the
 device-reported latency.
+
+## Amendment (2026-12-29, step 09)
+
+**Thumbnails and waveforms have a thread of their own** (`cts_engine::pictures`) instead of using the light-job
+thread. The text above already includes this. Reasons:
+
+- Jobs are a queue in which everything gets done. Pictures follow what is visible, so a new request replaces the old
+  one, and work that nobody looks at any more is cancelled.
+- In the light lane, a long file would hold up imports.
+- It has to pause during playback and exports; probing an import must not.
+
+Design, file formats and measurements: [`docs/design/step-09-thumbnails.md`](../design/step-09-thumbnails.md), T1.

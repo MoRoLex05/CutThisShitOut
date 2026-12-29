@@ -112,6 +112,8 @@ impl AppState {
     }
 
     fn finish_closing(&mut self) {
+        // After "close anyway" nobody has waited for the pictures, and nobody will.
+        drop(self.forget_pictures());
         self.project = None; // Releases the lock.
         self.transfers.clear();
         self.imports.clear();
@@ -296,7 +298,12 @@ impl AppState {
                 self.report_dropped_imports();
                 self.add_finished_imports(); // Drops them.
                 self.cancel_project_jobs();
-                self.finish_closing_if_idle();
+                // Counted like the other users of the folder, so that the lock outlives the last write.
+                let wait = self.forget_pictures();
+                self.spawn_in_folder(move |_| {
+                    wait();
+                    FolderResult::Nothing
+                });
             }
             Err(CloseError { saver, error }) => {
                 project.saver = Some(saver);

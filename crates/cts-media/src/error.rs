@@ -95,4 +95,8 @@ pub enum MediaError {
     /// index promises.
     #[error("cannot decode video of {path}: {message}")]
     VideoDecode { path: PathBuf, message: String },
+
+    /// Packing or unpacking a small picture failed (see [`crate::jpeg`]).
+    #[error("JPEG: {message}")]
+    Jpeg { message: String },
 }

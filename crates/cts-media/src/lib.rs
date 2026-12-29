@@ -6,9 +6,11 @@
 //! - [`time`]: [`pts_to_time`], the one conversion from FFmpeg timestamps to [`Time`](cts_core::time::Time).
 //! - [`probe`]: [`probe()`](probe::probe) reads the facts of a file (streams, duration, rotation, ...).
 //! - [`index`]: [`FrameIndex`], the timestamp of every frame, for frame-exact lookups and seeking.
+//! - [`jpeg`]: small pictures in memory to JPEG and back, for the thumbnail cache.
 
 pub mod audio;
 pub mod index;
+pub mod jpeg;
 pub mod probe;
 pub mod time;
 pub mod video;

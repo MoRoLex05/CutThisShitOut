@@ -10,7 +10,6 @@
 //! that can't be read makes the export fail; nothing is silently left out.
 
 mod audio;
-mod colour;
 mod ffmpeg_cli;
 mod gif;
 mod mp4;

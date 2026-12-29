@@ -14,11 +14,16 @@ use gtk::{gdk, glib, gsk};
 use super::draw::{Cache, Painter};
 use super::ghost::Ghost;
 use super::hit::{self, HEADER_W, Hit, Lanes, View};
+use super::pictures::{self, Store};
+use crate::app::TimelineWant;
+use crate::widgets::{CALM, Debounce};
 
 /// Zoom factor of one wheel notch or key press.
 const ZOOM_STEP: f64 = 1.25;
 /// Pixels scrolled by one wheel notch.
 const SCROLL_STEP: f64 = 60.0;
+
+type WantedFn = Box<dyn Fn(Vec<TimelineWant>)>;
 
 struct Content {
     node: Option<gsk::RenderNode>,
@@ -40,6 +45,10 @@ pub struct Timeline {
     /// rectangles on top.
     content: RefCell<Option<Content>>,
     cache: RefCell<Cache>,
+    pub(super) store: RefCell<Store>,
+    pub(super) readable: RefCell<HashSet<MediaId>>,
+    pub(super) on_wanted: RefCell<Option<WantedFn>>,
+    wishes_timer: Debounce,
 }
 
 #[glib::object_subclass]
@@ -125,6 +134,11 @@ impl WidgetImpl for Timeline {
         });
     }
 
+    fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
+        self.parent_size_allocate(width, height, baseline);
+        self.schedule_wishes();
+    }
+
     fn system_setting_changed(&self, settings: &gtk::SystemSetting) {
         self.cache.borrow_mut().clear();
         self.invalidate();
@@ -140,11 +154,33 @@ impl Timeline {
             widget,
             snapshot,
             cache: &mut self.cache.borrow_mut(),
+            store: &self.store.borrow(),
             view: self.view.get(),
             width: f64::from(widget.width()),
             height: f64::from(widget.height()),
         };
         draw(&mut painter, &self.lanes.borrow());
+    }
+
+    /// Asks for what is missing once nothing has changed for [`CALM`].
+    pub(super) fn schedule_wishes(&self) {
+        let this = self.obj().downgrade();
+        self.wishes_timer.run_after(CALM, move || {
+            let Some(this) = this.upgrade() else {
+                return;
+            };
+            let imp = this.imp();
+            let width = f64::from(this.width());
+            let wants = pictures::wishes(
+                &imp.lanes.borrow(),
+                imp.view.get(),
+                width,
+                &imp.store.borrow(),
+            );
+            if let Some(on_wanted) = &*imp.on_wanted.borrow() {
+                on_wanted(wants);
+            }
+        });
     }
 
     fn paint_hover(&self, painter: &mut Painter, lanes: &Lanes) {
@@ -157,7 +193,7 @@ impl Timeline {
         match hit::hit_test(lanes, &painter.view, x, y) {
             Hit::Gap { range, .. } => painter.hover_gap(lane, range.start, range.end),
             Hit::ClipBody { clip, .. } | Hit::ClipEdge { clip, .. } => {
-                if let Some(span) = lane.clips.iter().find(|c| c.id == clip) {
+                if let Some(span) = lane.clips.iter().find(|c| c.id() == clip) {
                     painter.handles(lane, span);
                 }
             }
@@ -177,6 +213,7 @@ impl Timeline {
         }
         self.view.set(view);
         self.invalidate();
+        self.schedule_wishes();
         self.update_cursor();
         self.obj().emit_by_name::<()>("view-changed", &[]);
     }
