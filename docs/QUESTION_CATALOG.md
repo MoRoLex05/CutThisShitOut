@@ -182,7 +182,7 @@ The detailed plan with tasks, agents and waves is [`design/mvp-plan.md`](design/
 
 ## Technical decisions (step 03)
 
-The open technical questions from step 02 are answered in the ADRs (status "Proposed" until merged):
+The open technical questions from step 02 are answered in the ADRs (accepted when merged, marked "Accepted" on 2026-12-15):
 
 | Topic | ADR |
 |---|---|
@@ -203,3 +203,5 @@ The MVP build plan is in [`design/mvp-plan.md`](design/mvp-plan.md).
 | 2026-12-01 | Section 9 added: follow-up decisions from step 03 (MVP saves, ask on import, in-app file browser, exports to ~/Videos, overwrite on drop, guaranteed size target, HDR to backlog) |
 | 2026-12-01 | MVP widened by the owner: drag to move, trim, and "fit under X MB" are in the MVP. Phone footage is mostly 1080p, so proxies are deferred. Overwriting linked audio on drop is OK. |
 | 2026-12-02 | Wave 0 spike results applied to ADRs 0002/0003 and the MVP plan (owner-approved). The phone records H.264; the sample clips are time-lapses (no audio). Per-device audio offset for Bluetooth goes to phase 2. |
+| 2026-12-15 | Step-05 checkpoint decisions: shortcuts N (snap), Ctrl+Shift+D (detach audio), Ctrl+E (export) accepted; the detach-audio icon becomes a custom "picture + sound offset" icon (video bar above a waveform bar, shifted apart) so it can't be confused with mute; greyed-out buttons stay visible until their wave; ADRs 0001–0006 marked Accepted; A/V sync for A7b is checked on the generated flash+beep clip (owner's clips are silent time-lapses, they are only checked for smooth playback); saving keeps the old file's permissions, and filesystems that can't flush folders don't fail a save. |
+| 2026-12-29 | Priorities after the MVP: text and stickers; speed, crop and rotate; fades and transitions; thumbnails and waveforms; proxies. One feature at a time. The owner commits the MVP first. New agent `grumpy-senior` for strict code quality reviews, with fixes routed by difficulty. |

@@ -3,8 +3,6 @@
 //! Built by chaining: `InlineBar::new("Copy or link?").button("Copy", || ..).checkbox("Remember")`.
 //! Put `bar.widget()` at the top of a panel or above the timeline; call `dismiss()` to hide it.
 
-#![allow(dead_code)] // set_message, checkbox_active etc. get callers in A5/A6
-
 use gtk::prelude::*;
 
 /// Most buttons a bar may hold.
@@ -18,6 +16,7 @@ pub struct InlineBar {
     message: gtk::Label,
     checkbox: gtk::CheckButton,
     progress: gtk::ProgressBar,
+    close: gtk::Button,
 }
 
 impl InlineBar {
@@ -30,6 +29,8 @@ impl InlineBar {
 
         let message = gtk::Label::new(Some(message));
         message.set_wrap(true);
+        // A long file name must not widen the panel.
+        message.set_wrap_mode(gtk::pango::WrapMode::WordChar);
         message.set_xalign(0.0);
         message.set_hexpand(true);
         message.set_max_width_chars(28);
@@ -63,9 +64,15 @@ impl InlineBar {
             message,
             checkbox,
             progress,
+            close,
         };
-        let handle = bar.clone();
-        close.connect_clicked(move |_| handle.dismiss());
+        // Weak: the button is inside `root`, so a strong handle would keep the bar alive for ever.
+        let root = bar.root.downgrade();
+        bar.close.connect_clicked(move |_| {
+            if let Some(root) = root.upgrade() {
+                root.set_visible(false);
+            }
+        });
         bar
     }
 
@@ -81,10 +88,36 @@ impl InlineBar {
         self
     }
 
+    /// The button that was added `index`-th, for tooltips and greying out.
+    pub fn button_at(&self, index: usize) -> Option<gtk::Button> {
+        let mut child = self.buttons.first_child();
+        for _ in 0..index {
+            child = child?.next_sibling();
+        }
+        child?.downcast().ok()
+    }
+
+    /// The checkbox, for example to untick it.
+    pub fn checkbox_widget(&self) -> &gtk::CheckButton {
+        &self.checkbox
+    }
+
     /// Shows a checkbox with this label.
     pub fn checkbox(self, label: &str) -> Self {
         self.checkbox.set_label(Some(label));
         self.checkbox.set_visible(true);
+        self
+    }
+
+    /// Also runs `f` when the user clicks the close button.
+    pub fn on_close(self, f: impl Fn() + 'static) -> Self {
+        self.close.connect_clicked(move |_| f());
+        self
+    }
+
+    /// Hides the close button, for a question that has to be answered.
+    pub fn without_close(self) -> Self {
+        self.close.set_visible(false);
         self
     }
 
@@ -104,14 +137,14 @@ impl InlineBar {
         self.message.set_text(message);
     }
 
-    /// Whether the checkbox is ticked.
-    pub fn checkbox_active(&self) -> bool {
-        self.checkbox.is_active()
-    }
-
     /// Hides the bar.
     pub fn dismiss(&self) {
         self.root.set_visible(false);
+    }
+
+    /// Shows the bar again after [`dismiss`](Self::dismiss).
+    pub fn show(&self) {
+        self.root.set_visible(true);
     }
 
     /// The widget to put into a layout.

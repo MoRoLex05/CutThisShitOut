@@ -4,8 +4,6 @@
 //! has a CSS twin in `resources/style.css` (same hex value, the CSS name is `@cts_` plus the lower-case constant name). When you change
 //! one, change the other.
 
-#![allow(dead_code)] // palette is used by the timeline (A7+)
-
 use gtk::gdk::RGBA;
 
 /// A colour from 8-bit channels. `const` so the palette below can be plain constants.
@@ -31,3 +29,5 @@ pub const ACCENT: RGBA = rgb(0x6c, 0x8c, 0xff);
 pub const CLIP_VIDEO: RGBA = rgb(0x3c, 0x5a, 0xa8);
 /// Timeline: audio clip body.
 pub const CLIP_AUDIO: RGBA = rgb(0x2f, 0x7d, 0x6a);
+/// Timeline: missing media badge and outline (no CSS twin).
+pub const WARNING: RGBA = rgb(0xf0, 0xa0, 0x4b);

@@ -1,0 +1,93 @@
+{
+  "format": "cutthisshitout-project",
+  "version": 1,
+  "saved_by": "cutthisshitout 0.1.0",
+  "name": "vfr probe",
+  "media": [
+    {
+      "id": "0000000000000001",
+      "name": "phone-vfr.mp4",
+      "path": "media/phone-vfr.mp4",
+      "fingerprint": {
+        "size": 1001,
+        "quick_hash": "0101010101010101010101010101010101010101010101010101010101010101"
+      },
+      "kind": "video",
+      "probe": {
+        "duration": "1346131/90000",
+        "video": {
+          "width": 1920,
+          "height": 1080,
+          "rotation": 270,
+          "mirrored": true,
+          "time_base": "1/90000",
+          "nominal_rate": "178200/5987",
+          "variable_rate": true,
+          "pixel_format": "yuv420p10le",
+          "bit_depth": 10,
+          "hdr": true
+        },
+        "audio": [
+          {
+            "sample_rate": 48000,
+            "channels": 2
+          }
+        ]
+      }
+    }
+  ],
+  "sequences": [
+    {
+      "id": "000000000000005e",
+      "name": "Main",
+      "settings": {
+        "width": 1080,
+        "height": 1920,
+        "frame_rate": "30",
+        "sample_rate": 48000
+      },
+      "video_tracks": [
+        {
+          "id": "00000000000000a1"
+        }
+      ],
+      "audio_tracks": [
+        {
+          "id": "00000000000000b1"
+        }
+      ],
+      "clips": [
+        {
+          "id": "0000000000000001",
+          "track": "00000000000000a1",
+          "start": "0",
+          "duration": "3",
+          "link": "00000000000000d1",
+          "content": {
+            "type": "visual",
+            "media": "0000000000000001"
+          },
+          "timing": {
+            "type": "play",
+            "source_in": "7/150"
+          }
+        },
+        {
+          "id": "0000000000000002",
+          "track": "00000000000000b1",
+          "start": "0",
+          "duration": "3",
+          "link": "00000000000000d1",
+          "content": {
+            "type": "audio",
+            "media": "0000000000000001"
+          },
+          "timing": {
+            "type": "play",
+            "source_in": "7/150"
+          }
+        }
+      ]
+    }
+  ]
+}

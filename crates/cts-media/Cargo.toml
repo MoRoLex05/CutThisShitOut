@@ -6,3 +6,7 @@ version.workspace = true
 
 [dependencies]
 cts-core = { path = "../cts-core" }
+# FFmpeg bindings (ADR 0002). Needs clang and the FFmpeg 9.1 headers at build time (bindgen).
+# Only this crate may use them; the exact version is pinned in Cargo.lock.
+ffmpeg-next = "9.1"
+thiserror = "2"

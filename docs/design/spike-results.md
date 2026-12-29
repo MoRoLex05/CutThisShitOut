@@ -89,3 +89,95 @@ M1, M2, A7a, A7b, E2, E3, P2, P8).
   **Answer: later (phase 2, plan item P8).** The MVP uses the latency the device reports.
 - The sample clips have no audio track. Are they time-lapses? **Answer: yes**, they are time-lapses, hence no
   audio. The A/V tests keep using generated media.
+
+## Q4: performance pass (2026-12-29)
+
+**Verdict: the UI never blocked for more than 100 ms, except once: the very first time the editor is drawn, for about
+0.9 s.** Playback on the GPU costs about a third of one core and drops nothing. The proxy decision above stands.
+
+**Conditions.** i5-6300U (2 cores, 4 threads), HD 520, 16 GB, SATA SSD with ext4, on mains power, governor
+`powersave`. Release builds. The machine was **not idle**: other desktop programs kept roughly a third of the CPU busy, so an idle
+machine should do a little better. All clips are generated (1080p, 30 fps, 8-bit, test picture with noise): H.264 at 20 Mbit/s with a
+1 s GOP and no B-frames, HEVC at 15 Mbit/s with a 1 s GOP and 3 B-frames. The H.264 encoder ran in its fastest mode,
+which makes software decoding easier than real phone clips do (S2 measured 70–86 % there).
+
+### Playback, 10 s each
+
+Engine alone, without a window. "CPU" is the whole process, as a share of one core.
+
+| Clip | Decoder | Preview | On time / late / dropped | CPU |
+|---|---|---|---|---|
+| H.264 | GPU | 960×540 | 300 / 0 / 0 | 31 % |
+| H.264 | GPU | 1920×1080 | 300 / 0 / 0 | 36 % |
+| H.264 | software | 960×540 | 300 / 0 / 0 | 35 % |
+| HEVC | GPU | 960×540 | 300 / 0 / 0 | 26 % |
+| HEVC | software | 960×540 | 300 / 0 / 0 | 103 % |
+
+### Random seeks in a 5 minute clip
+
+From the command to the exact frame. 150 seeks each on the GPU, 50 in software.
+
+| Clip | Decoder | Preview | Median | 95 % | Max |
+|---|---|---|---|---|---|
+| H.264 | GPU | 960×540 | 27 ms | 45 ms | 65 ms |
+| H.264 | GPU | 1920×1080 | 31 ms | 52 ms | 69 ms |
+| H.264 | software | 960×540 | 123 ms | 181 ms | 214 ms |
+| HEVC | GPU | 960×540 | 51 ms | 85 ms | 98 ms |
+| HEVC | GPU | 1920×1080 | 58 ms | 92 ms | 101 ms |
+| HEVC | software | 960×540 | 512 ms | 765 ms | 807 ms |
+
+Dragging the playhead over the whole HEVC clip in 3 s: 60 frames shown on the GPU, 6 in software. The last frame came 86 ms
+(GPU) and 537 ms (software) after letting go.
+
+### Opening a long file (HEVC, 35 min, 4.1 GB)
+
+The file was dropped from the page cache before each run, except where it says "cached". Two runs each gave the same to within 0.1 s.
+
+| Step | Time |
+|---|---|
+| Import (facts and frame index) | 7.7 s |
+| First picture, without a saved index: the old behaviour on **every** start of the app | 7.7 s (6.5 s cached) |
+| First picture, with the saved index | **0.11 s** |
+
+This was the worst offender: imports saved the frame index, but nothing read it. The engine now uses it if the file still
+has the fingerprint from the import and the index fits (version, stream, size, start). Otherwise it builds a new one and
+saves it in the background.
+
+### UI thread with a 500-clip project
+
+The real window, 1280×720, playing through the real audio engine into nothing. The compositor is **headless** (weston, GL on the same GPU,
+60 Hz): not a real display, and the drags are the real drag code fed with pointer positions, not a real mouse.
+"Work" is the time per window frame on the UI thread, "blocked" how long the main loop kept an urgent event waiting.
+
+| Scenario | Work: median / 99 % / max | Blocked: max |
+|---|---|---|
+| Opening the project, first time in the process | 0.8 / 20 / 74 ms | 72 ms |
+| Idle, 5 s | no frames drawn | 0.9 ms |
+| Moving a clip, default zoom | 0.9 / 2.4 / 3.4 ms | 6.5 ms |
+| Moving a clip, all 500 visible | 2.0 / 3.6 / 4.7 ms | 3.9 ms |
+| Trimming with preview | 0.7 / 4.0 / 5.3 ms | 5.2 ms |
+| Playing | 1.1 / 3.6 / 5.1 ms | 4.3 ms |
+| Moving a clip during an export | 1.3 / 5.2 / 9.4 ms | 5.6 ms |
+| Playing during an export | 1.8 / 10.2 / 13.3 ms | 12.3 ms |
+| Moving clips while a 4.1 GB file is imported and copied (23 s) | 2.7 / 7.8 / 13.0 ms | 12.2 ms |
+| Closing the project | 0 / 0 / 3.1 ms | 3.0 ms |
+
+**The exception:** with an empty shader cache, opening the first project blocked the window for 880–920 ms, and the next frame took another
+310–350 ms. With the cache filled it is 70 ms, so this is almost certainly the graphics driver compiling GTK's
+shaders. It should happen once per user, and again after a driver or GTK update.
+
+### Memory
+
+Each round opens the 500-clip project, does 60 edits with undo and seek, plays 1 s and closes it again. Private memory (`RssAnon`) after closing: 138 MiB
+after round 1, 168 MiB after round 16, 169 MiB after round 34 (about 2000 edits). It levels off. Opening and closing alone,
+60 times, stays at 86 MiB from round 2 on (with one malloc arena).
+**This is a loop of under two minutes, not the hour of editing in the plan.**
+
+### Follow-ups
+- First start: draw the editor once behind the start view, so the shaders are compiled before a project is opened.
+- Not measured: real clips, a real display and mouse, a real sound device, an hour of editing, a slow or network drive.
+
+### Repeat it
+- Engine: `cargo test --release -p cts-engine --test playback -- --ignored --nocapture --test-threads 1 measure_playback`
+  (or `measure_seeks`, `measure_dragging`, `measure_opening_a_long_file`; the last needs `CTS_LONG_FILE` and `CTS_STEP`).
+- UI and memory: `crates/cts-app/src/preview/perf_tests.rs`, see the comment at its top.

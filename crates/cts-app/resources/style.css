@@ -34,7 +34,6 @@ tooltip label { color: @cts_text; }
 .panel-title { font-weight: bold; font-size: 110%; margin: 2px 2px 8px 2px; }
 .placeholder { color: @cts_text_dim; }
 .preview-area { background-color: #101114; }
-.timeline-area { background-color: @cts_bg_base; }
 
 paned > separator {
   min-width: 1px; min-height: 1px;
@@ -73,6 +72,9 @@ button.suggested:hover { background-color: shade(@cts_accent, 1.1); }
   border-radius: 6px;
   padding: 6px 8px;
 }
+/* The same colour as theme::WARNING. */
+.inline-bar.warning { border-left-color: #f0a04b; }
+.inline-bar.error { border-left-color: #e5534b; }
 .inline-bar button { background-color: shade(@cts_bg_raised, 1.3); }
 .inline-bar button.flat { background-color: transparent; }
 
@@ -88,6 +90,76 @@ checkbutton check {
 checkbutton check:checked { background-color: @cts_accent; border-color: @cts_accent; color: #101114; }
 
 progressbar trough { background-image: none; background-color: @cts_bg_base; border: none; min-height: 6px; border-radius: 3px; }
-progressbar progress { background-image: none; background-color: @cts_accent; border: none; border-radius: 3px; min-height: 6px; }
+progressbar progress { margin: 0; background-image: none; background-color: @cts_accent; border: none; border-radius: 3px; min-height: 6px; }
 button.suggested:disabled { background-color: alpha(@cts_accent, 0.25); }
 button.suggested:disabled label, button.suggested:disabled image { color: alpha(@cts_text, 0.5); }
+
+/* File browser */
+.browser-places flowboxchild { padding: 0; background: transparent; }
+.place-button { padding: 3px 6px; }
+.crumb { padding: 3px 4px; min-height: 0; }
+listview.browser-list { background-color: transparent; color: @cts_text; }
+listview.browser-list > row { border-radius: 6px; padding: 0; }
+listview.browser-list > row:hover { background-color: @cts_bg_raised; }
+listview.browser-list > row:selected { background-color: alpha(@cts_accent, 0.3); color: @cts_text; }
+.browser-row { padding: 5px 6px; }
+
+/* Right panel */
+.right-page { padding: 0 8px 0 2px; }
+.right-page label.heading { font-weight: bold; }
+.right-page label.numeric { font-feature-settings: "tnum"; }
+.right-page label.warning-text { color: #f0a04b; }
+.right-page label.error-text { color: #e5534b; }
+.right-page button.preset-card { padding: 6px 8px; border: 1px solid @cts_border; }
+.right-page button.preset-card:checked { border-color: @cts_accent; }
+.right-page .export-entry {
+  background-color: @cts_bg_base;
+  border: 1px solid @cts_border;
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.right-page entry {
+  background-image: none;
+  background-color: @cts_bg_base;
+  color: @cts_text;
+  border: 1px solid @cts_border;
+  border-radius: 6px;
+  box-shadow: none;
+  min-height: 0;
+  padding: 4px 8px;
+}
+.right-page entry:focus-within { border-color: @cts_accent; }
+
+/* Start view */
+.start-view { padding: 24px 12px; }
+.start-title { font-size: 180%; font-weight: bold; }
+list.start-list, list.media-list { background-color: transparent; color: @cts_text; }
+list.start-list > row { padding: 6px 8px; border-radius: 6px; }
+list.start-list > row:hover, list.media-list > row:hover { background-color: @cts_bg_raised; }
+
+/* Media list */
+.media-section { margin-bottom: 6px; border-bottom: 1px solid @cts_border; padding-bottom: 6px; }
+list.media-list > row { padding: 4px 6px; border-radius: 6px; }
+.media-badge { font-size: 85%; border-radius: 4px; padding: 0 5px; background-color: @cts_bg_raised; }
+label.media-badge.warning { color: #f0a04b; }
+label.media-badge.error { color: #e5534b; }
+
+/* Right-click menus of the timeline */
+popover.context-menu > contents {
+  background-color: @cts_bg_panel;
+  color: @cts_text;
+  border: 1px solid @cts_border;
+  border-radius: 8px;
+  padding: 4px;
+}
+popover.context-menu button { padding: 5px 8px; font-weight: normal; }
+
+/* Preview controls and the card for a missing file */
+.transport-row { padding: 6px 8px; background-color: @cts_bg_panel; border-top: 1px solid @cts_border; }
+.timecode { font-feature-settings: "tnum"; color: @cts_text; }
+.missing-card {
+  padding: 12px 18px;
+  background-color: @cts_bg_raised;
+  border: 1px solid #f0a04b; /* theme::WARNING */
+  border-radius: 6px;
+}

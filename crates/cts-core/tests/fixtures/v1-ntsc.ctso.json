@@ -1,0 +1,159 @@
+{
+  "format": "cutthisshitout-project",
+  "version": 1,
+  "saved_by": "cutthisshitout 0.1.0",
+  "name": "ntsc rates",
+  "media": [
+    {
+      "id": "0000000000000001",
+      "name": "camera-2997.mp4",
+      "path": "media/camera-2997.mp4",
+      "fingerprint": {
+        "size": 1001,
+        "quick_hash": "0101010101010101010101010101010101010101010101010101010101010101"
+      },
+      "kind": "video",
+      "probe": {
+        "duration": "20.02",
+        "video": {
+          "width": 1280,
+          "height": 720,
+          "time_base": "1/30000",
+          "nominal_rate": "30000/1001",
+          "pixel_format": "yuv420p",
+          "bit_depth": 8
+        },
+        "audio": [
+          {
+            "sample_rate": 48000,
+            "channels": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "0000000000000002",
+      "name": "film-23976.mkv",
+      "path": "media/film-23976.mkv",
+      "fingerprint": {
+        "size": 1002,
+        "quick_hash": "0202020202020202020202020202020202020202020202020202020202020202"
+      },
+      "kind": "video",
+      "probe": {
+        "duration": "10.01",
+        "video": {
+          "width": 720,
+          "height": 480,
+          "time_base": "1001/24000",
+          "nominal_rate": "24000/1001",
+          "pixel_format": "yuv420p",
+          "bit_depth": 8
+        }
+      }
+    },
+    {
+      "id": "0000000000000003",
+      "name": "sports-5994.mp4",
+      "path": "media/sports-5994.mp4",
+      "fingerprint": {
+        "size": 1003,
+        "quick_hash": "0303030303030303030303030303030303030303030303030303030303030303"
+      },
+      "kind": "video",
+      "probe": {
+        "duration": "1.001",
+        "video": {
+          "width": 853,
+          "height": 481,
+          "time_base": "1/60000",
+          "nominal_rate": "60000/1001",
+          "pixel_format": "yuv420p",
+          "bit_depth": 8
+        }
+      }
+    }
+  ],
+  "sequences": [
+    {
+      "id": "000000000000005e",
+      "name": "Main",
+      "settings": {
+        "width": 1280,
+        "height": 720,
+        "frame_rate": "30000/1001",
+        "sample_rate": 48000
+      },
+      "video_tracks": [
+        {
+          "id": "00000000000000a1"
+        }
+      ],
+      "audio_tracks": [
+        {
+          "id": "00000000000000b1"
+        }
+      ],
+      "clips": [
+        {
+          "id": "0000000000000001",
+          "track": "00000000000000a1",
+          "start": "0",
+          "duration": "1.001",
+          "link": "00000000000000d1",
+          "content": {
+            "type": "visual",
+            "media": "0000000000000001"
+          },
+          "timing": {
+            "type": "play",
+            "source_in": "0"
+          }
+        },
+        {
+          "id": "0000000000000002",
+          "track": "00000000000000a1",
+          "start": "1.001",
+          "duration": "1001/30000",
+          "content": {
+            "type": "visual",
+            "media": "0000000000000003"
+          },
+          "timing": {
+            "type": "play",
+            "source_in": "1001/60000"
+          }
+        },
+        {
+          "id": "0000000000000003",
+          "track": "00000000000000a1",
+          "start": "31031/30000",
+          "duration": "5.005",
+          "content": {
+            "type": "visual",
+            "media": "0000000000000002"
+          },
+          "timing": {
+            "type": "play",
+            "source_in": "1001/24000"
+          }
+        },
+        {
+          "id": "0000000000000004",
+          "track": "00000000000000b1",
+          "start": "0",
+          "duration": "1.001",
+          "link": "00000000000000d1",
+          "content": {
+            "type": "audio",
+            "media": "0000000000000001"
+          },
+          "timing": {
+            "type": "play",
+            "source_in": "0"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- Picture bar with film perforations, shifted left; sound bars below, shifted right. -->
+  <path fill="#bebebe" fill-rule="evenodd" d="M2 1h10a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1zM2.5 2v1h1V2zM2.5 4v1h1V4zM10.5 2v1h1V2zM10.5 4v1h1V4z"/>
+  <rect x="4" y="11" width="2" height="4" fill="#bebebe"/>
+  <rect x="7" y="9" width="2" height="6" fill="#bebebe"/>
+  <rect x="10" y="12" width="2" height="2" fill="#bebebe"/>
+  <rect x="13" y="11" width="2" height="4" fill="#bebebe"/>
+</svg>

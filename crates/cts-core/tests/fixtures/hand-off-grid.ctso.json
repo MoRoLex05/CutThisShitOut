@@ -1,0 +1,27 @@
+{ "format": "cutthisshitout-project", "version": 1,
+  "name": "edited by hand",
+  "media": [
+    { "id": "0000000000000002", "name": "z.mp4", "path": "media/z.mp4",
+      "fingerprint": { "size": 2, "quick_hash": "0202020202020202020202020202020202020202020202020202020202020202" },
+      "kind": "video",
+      "probe": { "duration": "20.000", "video": { "width": 640, "height": 360, "rotation": 0, "mirrored": false, "time_base": "1/90000", "nominal_rate": "30/1" } } },
+    { "id": "0000000000000001", "name": "a.mp4", "path": "media/a.mp4",
+      "fingerprint": { "size": 1, "quick_hash": "0101010101010101010101010101010101010101010101010101010101010101" },
+      "kind": "video",
+      "probe": { "duration": "20", "video": { "width": 640, "height": 360, "time_base": "1/90000" } } }
+  ],
+  "sequences": [ {
+    "id": "000000000000005e", "name": "Main",
+    "settings": { "width": 640, "height": 360, "frame_rate": "30", "sample_rate": 48000 },
+    "video_tracks": [ { "id": "00000000000000a1", "enabled": true, "locked": false } ],
+    "audio_tracks": [],
+    "clips": [
+      { "id": "0000000000000002", "track": "00000000000000a1", "start": "2.0123456789012345", "duration": "1.010",
+        "content": { "type": "visual", "media": "0000000000000001" },
+        "timing": { "type": "play", "source_in": "0.50", "speed": { "rate": "1", "reverse": false } } },
+      { "id": "0000000000000001", "track": "00000000000000a1", "start": "0.01", "duration": "2",
+        "content": { "type": "visual", "media": "0000000000000002" },
+        "timing": { "type": "play", "source_in": "3003/1000" } }
+    ]
+  } ]
+}

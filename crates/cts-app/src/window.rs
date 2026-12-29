@@ -1,71 +1,127 @@
-//! The main window: icon bar | media panel | preview | right panel, then toolbar and timeline below.
+//! The main window: icon bar | media panel | preview | right panel, then toolbar and timeline below. Without a
+//! project, the start view takes the place of everything but the media panel.
+
+use std::path::PathBuf;
 
 use gtk::gio;
+use gtk::glib;
 use gtk::prelude::*;
 
-use crate::panels::{icon_bar, media_panel, right, toolbar};
+use crate::app::{App, AppAction, Phase, UiUpdate};
+use crate::browser::Browser;
+use crate::panels::{icon_bar, media_panel, toolbar};
+use crate::timeline::Timeline;
 use crate::widgets::inline_bar::InlineBar;
 
-/// Window actions. Only `snap` does something yet; the rest wait for the editing tasks (A8) and are
-/// disabled so the buttons show as "not available" instead of silently doing nothing.
-fn install_actions(window: &gtk::ApplicationWindow, app: &gtk::Application) {
-    let all = toolbar::EDIT_ENTRIES
-        .iter()
-        .chain([&toolbar::SNAP, &toolbar::EXPORT]);
-    for entry in all {
-        app.set_accels_for_action(&format!("win.{}", entry.action), &[entry.accel]);
-    }
-
-    for entry in toolbar::EDIT_ENTRIES.iter().chain([&toolbar::EXPORT]) {
-        let action = gio::SimpleAction::new(entry.action, None);
-        action.set_enabled(false);
-        window.add_action(&action);
-    }
-
-    // Snap is on by default; the toggle flips the stored state.
-    let snap = gio::SimpleAction::new_stateful("snap", None, &true.to_variant());
-    snap.connect_activate(|action, _| {
-        let on: bool = action.state().and_then(|s| s.get()).unwrap_or(true);
-        action.set_state(&(!on).to_variant());
-    });
-    window.add_action(&snap);
+/// The window and the places where features put their widgets. Cloning gives the same widgets.
+#[derive(Clone)]
+pub struct Ui {
+    pub gtk_app: gtk::Application,
+    pub window: gtk::ApplicationWindow,
+    /// The whole left panel, for example as a drop target.
+    pub media_panel: gtk::Box,
+    pub browser: Browser,
+    /// Message bars at the top of the media panel.
+    pub media_bars: gtk::Box,
+    /// Vertical; visible while no project is open.
+    pub start_slot: gtk::Box,
+    /// Vertical; the area for the picture and its controls.
+    pub preview_slot: gtk::Box,
+    /// Vertical; the right panel.
+    pub right_slot: gtk::Box,
+    /// Message bars above the toolbar and the timeline. Also visible in the start view.
+    pub timeline_bars: gtk::Box,
+    pub toolbar: gtk::Box,
+    pub timeline: Timeline,
+    /// "start" or "editor".
+    center: gtk::Stack,
+    /// Toolbar and timeline.
+    bottom: gtk::Box,
 }
 
-/// Builds and shows the main window. `demo` adds an `InlineBar` example.
-pub fn build(app: &gtk::Application, demo: bool) -> gtk::ApplicationWindow {
+/// Timeline zoom, on the keyboard as well as Ctrl+scroll.
+fn install_zoom_actions(
+    window: &gtk::ApplicationWindow,
+    app: &gtk::Application,
+    timeline: &Timeline,
+) {
+    let zoom: [(&str, &[&str], f64); 2] = [
+        (
+            "zoom-in",
+            &["<Control>plus", "<Control>equal", "<Control>KP_Add"],
+            1.0,
+        ),
+        (
+            "zoom-out",
+            &["<Control>minus", "<Control>KP_Subtract"],
+            -1.0,
+        ),
+    ];
+    for (name, accels, steps) in zoom {
+        let action = gio::SimpleAction::new(name, None);
+        let timeline = timeline.clone();
+        action.connect_activate(move |_, _| timeline.zoom_step(steps));
+        window.add_action(&action);
+        app.set_accels_for_action(&format!("win.{name}"), accels);
+    }
+}
+
+fn slot(class: Option<&str>) -> gtk::Box {
+    let slot = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    if let Some(class) = class {
+        slot.add_css_class(class);
+    }
+    slot
+}
+
+/// Builds the window without showing it. The file browser starts in `start_dir`.
+pub fn build(app: &gtk::Application, start_dir: PathBuf) -> Ui {
     let window = gtk::ApplicationWindow::builder()
         .application(app)
         .title("CutThisShitOut")
         .default_width(1280)
         .default_height(720)
         .build();
-    install_actions(&window, app);
 
-    let media = media_panel::build();
-
-    let preview = gtk::Label::new(Some("Preview"));
-    preview.add_css_class("placeholder");
-    preview.add_css_class("preview-area");
-    preview.set_hexpand(true);
-    preview.set_vexpand(true);
-
-    let top = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    let media = media_panel::build(start_dir);
     media.root.set_hexpand(false);
-    let right = right::build();
-    right.set_hexpand(false);
-    top.append(&icon_bar::build());
-    top.append(&media.root);
-    top.append(&preview);
-    top.append(&right);
 
-    let timeline = gtk::Label::new(Some("Timeline"));
-    timeline.add_css_class("placeholder");
-    timeline.add_css_class("timeline-area");
+    let start_slot = slot(None);
+    let preview_slot = slot(Some("preview-area"));
+    preview_slot.set_hexpand(true);
+    preview_slot.set_vexpand(true);
+    let right_slot = slot(Some("side-panel"));
+    right_slot.set_size_request(240, -1);
+    right_slot.set_hexpand(false);
+    let editor = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    editor.append(&preview_slot);
+    editor.append(&right_slot);
+
+    let center = gtk::Stack::new();
+    center.add_named(&start_slot, Some("start"));
+    center.add_named(&editor, Some("editor"));
+    center.set_hexpand(true);
+    center.set_vexpand(true);
+
+    let panels = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    panels.append(&icon_bar::build());
+    panels.append(&media.root);
+    panels.append(&center);
+
+    let timeline_bars = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    timeline_bars.add_css_class("bar-slot");
+    let top = slot(None);
+    top.append(&panels);
+    top.append(&timeline_bars);
+
+    let timeline = Timeline::new();
     timeline.set_vexpand(true);
     timeline.set_hexpand(true);
+    install_zoom_actions(&window, app, &timeline);
 
-    let bottom = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    bottom.append(&toolbar::build());
+    let toolbar = toolbar::build();
+    let bottom = slot(None);
+    bottom.append(&toolbar);
     bottom.append(&timeline);
 
     let paned = gtk::Paned::new(gtk::Orientation::Vertical);
@@ -78,19 +134,73 @@ pub fn build(app: &gtk::Application, demo: bool) -> gtk::ApplicationWindow {
     paned.set_position(440);
     top.set_size_request(-1, 300);
     bottom.set_size_request(-1, 180);
-
     window.set_child(Some(&paned));
 
-    if demo {
+    Ui {
+        gtk_app: app.clone(),
+        window,
+        media_panel: media.root,
+        browser: media.browser,
+        media_bars: media.bar_slot,
+        start_slot,
+        preview_slot,
+        right_slot,
+        timeline_bars,
+        toolbar,
+        timeline,
+        center,
+        bottom,
+    }
+}
+
+impl Ui {
+    pub fn show_editor(&self, visible: bool) {
+        let page = if visible { "editor" } else { "start" };
+        self.center.set_visible_child_name(page);
+        self.bottom.set_visible(visible);
+    }
+
+    /// Developer flag `--ui-demo`.
+    pub fn add_demo_bar(&self) {
         let bar = InlineBar::new("Copy the files into the project, or link them?")
             .checkbox("Remember my choice")
             .with_progress()
             .button("Copy", || {})
             .button("Link", || {});
         bar.set_progress(0.4);
-        media.bar_slot.append(bar.widget());
+        self.media_bars.append(bar.widget());
     }
+}
 
-    window.present();
-    window
+/// Start view or editor, the title, the browser's project folder, and closing the window.
+pub fn install(app: &App, ui: &Ui) {
+    let this = ui.clone();
+    app.subscribe(&[UiUpdate::Phase], move |app| {
+        let (phase, media, name) = app.with_state(|s| {
+            (
+                s.phase(),
+                s.project.as_ref().map(|p| p.folder.media_dir()),
+                s.content().map(|project| project.name.clone()),
+            )
+        });
+        this.show_editor(matches!(phase, Phase::Open | Phase::Closing));
+        this.browser.set_project_media(media);
+        this.window.set_title(Some(&match name {
+            Some(name) => format!("{name} – CutThisShitOut"),
+            None => "CutThisShitOut".to_owned(),
+        }));
+    });
+
+    let quitter = app.clone();
+    ui.window.connect_close_request(move |_| {
+        // The window stays until everything is saved.
+        quitter.dispatch(AppAction::Quit);
+        glib::Propagation::Stop
+    });
+    let gtk_app = ui.gtk_app.clone();
+    app.subscribe(&[UiUpdate::Quit], move |app| {
+        if app.with_state(|s| s.quit) {
+            gtk_app.quit();
+        }
+    });
 }

@@ -1,6 +1,6 @@
 # ADR 0001: UI toolkit
 
-**Status:** Proposed · **Date:** 2026-12-01 · **Deciders:** owner (merges), architect agent (proposes)
+**Status:** Accepted · **Date:** 2026-12-01 · **Deciders:** owner (merges), architect agent (proposes)
 **Related:** [0002 media backend](0002-media-backend.md), [0003 preview and playback](0003-preview-and-playback.md)
 
 ## In one paragraph
